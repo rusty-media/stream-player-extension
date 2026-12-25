@@ -206,6 +206,31 @@ test("sends at once when all is known", async () => {
   assert.equal(flows.length, 0);
 });
 
+const listed = () => files.filter((f) => f.name.startsWith("later-"));
+
+test("puts a link into the watch list, for all devices", async () => {
+  await ready();
+  const state = await send({ later: true });
+  assert.deepEqual([state.result.later, state.result.to], [true, undefined]);
+  assert.deepEqual([listed().length, links().length], [1, 0]);
+  assert.deepEqual(await opened(listed()[0]), { link: LINK });
+  assert.equal(chrome.storage.session.data.get("used")[0].how, "later");
+});
+
+test("the watch list needs the code, but no device to choose", async () => {
+  await device("2c3d", "Windows PC");
+  assert.equal((await send({ later: true })).ask, "code");
+  const state = await ask({ type: "sendCode", code: CODE });
+  assert.deepEqual([state.ask, state.result.later, listed().length, links().length], [null, true, 1, 0]);
+});
+
+test("the watch list works while no device was used lately", async () => {
+  await ready();
+  files = files.filter((f) => f.name === "set");
+  assert.equal((await send({ later: true })).result.later, true);
+  assert.equal((await send()).result.error, "noDevices");
+});
+
 test("a wrong code is told, and asked for again", async () => {
   await send();
   let state = await ask({ type: "sendCode", code: CODE.replace("4", "5") });

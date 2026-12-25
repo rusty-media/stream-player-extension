@@ -10,7 +10,8 @@ other browsers based on Chromium, too.
 2. Open `chrome://extensions` and switch on **Developer mode**.
 3. Choose **Load unpacked** and select the unpacked folder. From a copy of this repository, select `extension`.
 
-To update, replace the files in the folder and press the reload button of the extension.
+To update, replace the files in the folder and press the reload button of the extension. With version 0.5.0 the extension got a fixed
+ID: remove the older one first. **Remembered sites** and **Skipped videos** start empty once.
 
 ## Use
 
@@ -18,6 +19,9 @@ To update, replace the files in the folder and press the reload button of the ex
 2. Click the icon and choose **Open in app** for the first link. The best one is on top. **Copy link** does the same by
    hand: paste the link into Stream Player. Both are marked on the link afterwards.
 3. The subtitles appear with the video; choose others in the **Subtitles** menu.
+
+**Send to a device** opens the link in Stream Player on another computer of yours. **Add to watch list** keeps it for later, for all
+your devices. See [Send](#send).
 
 **With subtitles** names what is part of the link: the subtitles of the HLS playlist and the files (`.vtt`, `.srt`,
 `.ass`) that the page loaded. They and the title are behind a `#stream-player` in the link, which is never sent to a
@@ -40,6 +44,35 @@ On Facebook the link of the video is read from the page. If the page does not co
 Facebook sends apart, are put into one link that the app joins. **Scan again** looks at the page anew without loading
 it again, also for videos from before the extension was installed.
 
+## Send
+
+There is no server in between: the link goes through your own Google Drive, into a hidden folder that belongs to Stream Player.
+It works in Microsoft Edge and Chrome.
+
+1. Turn on sync in the app: **Settings**, **Account**. It needs a version of the app that receives links.
+2. Choose **Send to a device** in the extension and sign in with the same Google account. The window of Google closes the popup; open
+   it again afterwards.
+3. Enter the sync code once. The app shows it under **Settings**, **Account**, **Show sync code**. The link is sent then.
+
+The arrow beside the button chooses another device. Devices are offered if they used sync in the last 30 days. A link opens
+within seconds, or when the app is started next; after 7 days it is deleted unread.
+
+**Add to watch list** needs the same sign-in and code, but no device: the link stays until you remove it in the app. The
+app shows the list from the version on that supports it; until then the links wait in the folder.
+
+What goes where:
+
+- **To your Drive:** the link with its title and subtitles, and the device it is for, encrypted with a key made from the code (AES-256-GCM).
+  Google sees the number, names, sizes and times of these files, but not what is in them.
+- **To Google:** the sign-in. The extension only gets access to the hidden folder, not to your other files. It asks for your
+  e-mail address, to show which account it is and to renew the sign-in for the same one.
+- **In the browser:** the key, in a form that cannot be exported; the names of your devices, the one chosen last, and the e-mail address. The code
+  itself is not kept. The access to Drive is only in the memory of the browser and ends after an hour. Then it is renewed, which may
+  open the window of Google again.
+- Pages never get any of this, and cannot make the extension send.
+
+**Sign out** forgets all of it in this browser. It does not delete what is in Drive, and other devices stay signed in.
+
 ## What it does not do
 
 - Protected (DRM) videos and DASH streams are shown but cannot be played.
@@ -52,14 +85,18 @@ The links stay in the memory of the browser until the tab closes. When you use o
 site what kind of link it was, its server and the pattern of its file name, and puts similar links first the next time.
 The address itself is not kept, nothing is kept in private windows, and **Remembered sites** deletes it. For a video skipped with ✕,
 its number, or the path of the page and its place there, is kept until **Show again**. When the list opens or a page shows a video, the extension
-loads the playlists, and the first 64 KB of the files and subtitles in it, once, without cookies, to see what they are. It sends nothing anywhere else.
+loads the playlists, and the first 64 KB of the files and subtitles in it, once, without cookies, to see what they are. It sends nothing anywhere
+else, except with **Send to a device** and **Add to watch list**: then the link goes, encrypted, to your own Drive.
 
 ## Development
 
 ```sh
-node --test test/links.test.mjs    # tests
+node --test test/*.test.mjs        # tests
 scripts/package.sh                 # dist/stream-player-extension-<version>.zip
 ```
+
+The files in Drive have the format of the app (`src/sync` there). `test/sync-vectors.json` is the same in both repositories. The `key` in the
+manifest is public. It fixes the ID of the extension, which is part of the address that Google sends its answer to.
 
 ## License
 

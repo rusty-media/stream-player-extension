@@ -46,7 +46,8 @@ async function use(stream, how, line) {
 
 function showUsed(line, { how, at, to }) {
   line.querySelector(".used")?.remove();
-  const text = how === "send" ? t("sentAt", to, time(at)) : t(how === "open" ? "openedAt" : "copiedAt", time(at));
+  const texts = { open: "openedAt", copy: "copiedAt", later: "listedAt" };
+  const text = how === "send" ? t("sentAt", to, time(at)) : t(texts[how], time(at));
   line.append(node("div", "used", text));
 }
 
@@ -54,7 +55,7 @@ function showUsed(line, { how, at, to }) {
 
 // The background does all of it, as this popup closes when the window of Google opens. Here is only what it says.
 let sending = null;
-/** For each link that can be sent: its line, its two buttons and the devices to choose from. */
+/** For each link that can be sent: its line, its buttons and the devices to choose from. */
 const senders = [];
 
 async function ask(type, more) {
@@ -74,13 +75,14 @@ function deviceButtons(pick) {
 
 function sendButtons(stream, line) {
   const group = node("div", "sendTo");
-  const [main, more, list] = [node("button"), node("button", "more", "▾"), node("div", "devices")];
+  const [main, more, list, later] = [node("button"), node("button", "more", "▾"), node("div", "devices"), node("button", "", t("later"))];
   const { id, url, title, incognito } = tab;
-  const send = (to) => {
+  const send = (to, later) => {
     sender.open = false;
-    return ask("sendLink", { link: stream.link, stream, tab: { id, url, title, incognito }, to });
+    return ask("sendLink", { link: stream.link, stream, tab: { id, url, title, incognito }, to, later });
   };
-  const sender = { stream, line, main, more, list, send, open: false };
+  later.addEventListener("click", () => send(undefined, true));
+  const sender = { stream, line, main, more, list, later, send, open: false };
   main.addEventListener("click", () => send(sending?.to?.id));
   more.title = t("otherDevice");
   more.setAttribute("aria-label", t("otherDevice"));
@@ -91,31 +93,33 @@ function sendButtons(stream, line) {
   });
   group.append(main, more);
   senders.push(sender);
-  return { group, list };
+  return { group, list, later };
 }
 
 /** Shows what the background said last; null if it did not answer. */
 async function showSending(state) {
   sending = state ?? { ready: false, account: null, devices: [], to: null, ask: null, busy: false, result: { error: "other" } };
   const { ready, account, devices, to, busy, result } = sending;
-  for (const { main, more, list, send, open } of senders) {
+  for (const { main, more, list, later, send, open } of senders) {
     main.textContent = to ? t("sendTo", to.name) : t("send");
     main.title = main.textContent;
-    main.disabled = more.disabled = busy;
+    main.disabled = more.disabled = later.disabled = busy;
     more.hidden = !ready || !devices.length;
     more.setAttribute("aria-expanded", String(open));
     const again = node("button", "", t("lookAgain"));
     again.disabled = busy;
     again.addEventListener("click", () => ask("sendSignIn"));
-    list.replaceChildren(...(open ? [...deviceButtons(send), again] : []));
+    list.replaceChildren(...(open ? [...deviceButtons((to) => send(to)), again] : []));
   }
 
+  const done = result?.to || result?.later;
   const waiting = busy ? null : sending.ask;
   const text = $("sendText");
-  text.className = !busy && result?.to ? "good" : "";
+  text.className = !busy && done ? "good" : "";
   if (busy) text.textContent = t("sendBusy");
   else if (result?.error) text.textContent = t(`error_${result.error}`);
   else if (waiting === "device") text.textContent = t("chooseDevice");
+  else if (result?.later) text.textContent = t("listed");
   else text.textContent = result?.to ? t("sent", result.to) : "";
   $("codeForm").hidden = waiting !== "code";
   $("waitingFor").replaceChildren(...(waiting === "device" ? deviceButtons((id) => ask("sendLink", { to: id })) : []));
@@ -125,7 +129,7 @@ async function showSending(state) {
   $("account").querySelector("span").textContent = $("account").querySelector("span").title = t("account", account || "Google");
   $("account").querySelector("button").disabled = busy;
 
-  if (!result?.to) return;
+  if (!done) return;
   const used = await usedLinks();
   for (const { stream, line } of senders) {
     const entry = used.find((u) => u.url === stream.url);
@@ -254,8 +258,8 @@ for (const s of streams) {
     const open = openButton(s.link, () => use(s, "open", line));
     open.classList.toggle("main", first);
     const actions = node("div", "actions");
-    const { group, list } = sendButtons(s, line);
-    actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)), group);
+    const { group, list, later } = sendButtons(s, line);
+    actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)), group, later);
     line.append(actions, list);
     const before = used.find((u) => u.url === s.url);
     if (before) showUsed(line, before);

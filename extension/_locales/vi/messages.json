@@ -211,5 +211,14 @@
   },
   "error_tooLarge": {
     "message": "Link kèm phụ đề quá dài nên không gửi được. Hãy dùng Copy link."
+  },
+  "later": {
+    "message": "Thêm vào danh sách chờ"
+  },
+  "listed": {
+    "message": "✓ Đã có trong danh sách chờ, dùng chung cho mọi thiết bị của bạn."
+  },
+  "listedAt": {
+    "message": "✓ Đã thêm vào danh sách chờ lúc $1"
   }
 }

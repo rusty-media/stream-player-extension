@@ -211,5 +211,14 @@
   },
   "error_tooLarge": {
     "message": "The link with its subtitles is too long to be sent. Use Copy link."
+  },
+  "later": {
+    "message": "Add to watch list"
+  },
+  "listed": {
+    "message": "✓ In your watch list, for all your devices."
+  },
+  "listedAt": {
+    "message": "✓ Added to the watch list at $1"
   }
 }

@@ -3,7 +3,7 @@
 
 import { Drive, forget, keep, kept } from "./drive.js";
 import { markUsed } from "./find.js";
-import { dataKey, devices, isDevice, linkFile, open, readCode, SendError, SET, setOf } from "./sync.js";
+import { dataKey, devices, isDevice, laterFile, linkFile, open, readCode, SendError, SET, setOf } from "./sync.js";
 
 // Both in `storage.session`: the link that waits for the code or for a device, and how the last try ended.
 const WAITING = "sendWaiting";
@@ -90,8 +90,11 @@ async function refresh(drive) {
   const read = await Promise.all(files.filter((f) => isDevice(f, now)).map(plain));
   const found = devices(read, now, last);
   await keep("devices", found);
-  if (!found.length) throw new SendError("noDevices");
   return { key, set, last, found };
+}
+
+function needDevices({ found }) {
+  if (!found.length) throw new SendError("noDevices");
 }
 
 /** Keeps what was to be sent until the user has answered in the popup. */
@@ -109,7 +112,16 @@ async function orAskForCode(job, work) {
 }
 
 async function send(drive, job) {
-  const { key, set, last, found } = await refresh(drive);
+  const ready = await refresh(drive);
+  const { key, set, last, found } = ready;
+  if (job.later) {
+    const { name, body } = await laterFile(key, set, job.link);
+    await drive.create(name, body);
+    await session.remove(WAITING);
+    await markUsed(job.tab, job.stream, "later");
+    return { later: true };
+  }
+  needDevices(ready);
   const to = job.to ? found.find((d) => d.id === job.to) : chosen(found, last);
   if (job.to && !to) throw new SendError("deviceGone");
   if (!to) return wait(job, "device");
@@ -133,7 +145,7 @@ async function enterCode(text) {
   await keep("key", { key, set, file: file.id });
   await session.remove(WAITING);
   if (job?.link) return send(drive, job);
-  await refresh(drive);
+  needDevices(await refresh(drive));
 }
 
 export const answers = {
@@ -145,12 +157,12 @@ export const answers = {
     }
     return state();
   },
-  sendSignIn: () => run(() => orAskForCode({}, () => refresh(new Drive(true)).then(() => {}))),
+  sendSignIn: () => run(() => orAskForCode({}, () => refresh(new Drive(true)).then(needDevices))),
   sendCode: ({ code }) => run(() => enterCode(code)),
-  /** Without `link` it is the one that waits, now that the user has chosen a device. */
-  sendLink: ({ link, stream, tab, to }) =>
+  /** To the device `to`, or with `later` into the watch list. Without `link` it is the one that waits, now that the user has chosen a device. */
+  sendLink: ({ link, stream, tab, to, later }) =>
     run(async () => {
-      const job = link ? { link, stream, tab, to } : { ...(await read(WAITING)), to };
+      const job = link ? { link, stream, tab, to, later } : { ...(await read(WAITING)), to };
       if (!job.link) throw new SendError("other");
       return orAskForCode(job, () => send(new Drive(true), job));
     }),

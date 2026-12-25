@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { dataKey, devices, linkFile, MAX_LINK_FILE, open, readCode, seal, setOf } from "../extension/sync.js";
+import { dataKey, devices, laterFile, linkFile, MAX_LINK_FILE, open, readCode, seal, setOf } from "../extension/sync.js";
 
 // A copy of the vectors of the app: both sides must agree on every byte.
 const vectors = JSON.parse(readFileSync(new URL("sync-vectors.json", import.meta.url), "utf8"));
@@ -121,7 +121,17 @@ test("refuses a link whose file is over 64 KB", async () => {
   await assert.rejects(linkFile(key, "5e7a", "0a1b", "x".repeat(49200)), { code: "tooLarge" });
 });
 
-test("opens the link file among the vectors", async () => {
-  const { set, name, plain, file } = vectors.link_file;
-  assert.equal(text(await open(key, set, name, file)), plain);
+test("makes a file for the watch list, which is for no single device", async () => {
+  const link = "https://example.com/v.mp4";
+  const { name, body } = await laterFile(key, "5e7a", link);
+  assert.match(name, /^later-[0-9a-f]{32}$/);
+  assert.equal(text(await open(key, "5e7a", name, body)), JSON.stringify({ link }));
+  await assert.rejects(laterFile(key, "5e7a", "x".repeat(49200)), { code: "tooLarge" });
 });
+
+for (const what of ["link_file", "later_file"]) {
+  test(`opens the ${what} among the vectors`, async () => {
+    const { set, name, plain, file } = vectors[what];
+    assert.equal(text(await open(key, set, name, file)), plain);
+  });
+}

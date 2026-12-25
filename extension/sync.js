@@ -118,10 +118,15 @@ export function devices(files, now, last) {
   return [...found.values()].sort((a, b) => (b.id === last) - (a.id === last));
 }
 
-/** A new file that brings `link` to the device `to`. */
-export async function linkFile(key, set, to, link) {
-  const name = `link-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
-  const body = await seal(key, set, name, encode(JSON.stringify({ to, link })));
+async function newFile(key, set, kind, content) {
+  const name = `${kind}-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const body = await seal(key, set, name, encode(JSON.stringify(content)));
   if (body.length > MAX_LINK_FILE) throw new SendError("tooLarge");
   return { name, body };
 }
+
+/** A new file that brings `link` to the device `to`, which opens and deletes it. */
+export const linkFile = (key, set, to, link) => newFile(key, set, "link", { to, link });
+
+/** A new file for the watch list. It is for all devices and stays until one of them removes it. */
+export const laterFile = (key, set, link) => newFile(key, set, "later", { link });
