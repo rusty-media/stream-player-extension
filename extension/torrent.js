@@ -2,9 +2,9 @@
 
 import { openLink } from "./links.js";
 
-/** The settings, also read by `magnet.js`. The app takes magnet links from here only in newer versions. */
+/** The settings, also read by `magnet.js`. Version 0.3.0 of the app does not take magnet links from here yet. */
 export const TORRENTS = "torrents";
-const USUAL = { files: true, magnets: false };
+const USUAL = { files: true, magnets: true };
 export const torrentSettings = async () => ({ ...USUAL, ...(await chrome.storage.local.get(TORRENTS))[TORRENTS] });
 
 const MAX_FILE = 10 << 20;

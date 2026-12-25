@@ -111,13 +111,13 @@ test("what the app could not load goes on as a normal download", async () => {
     answers = () => answer;
     assert.deepEqual(await download(), { waits: true, goesOn: 1, cancelled: 0 });
   }
+  store = { torrents: { files: true, magnets: false } };
   answers = () => ({ body: torrent() });
   assert.deepEqual(await download({ url: PHP, finalUrl: PHP }), { waits: true, goesOn: 1, cancelled: 0 });
   assert.equal(opened.length, 0);
 });
 
 test("with magnet links, also torrents behind a sign-in or with another name", async () => {
-  store = { torrents: { files: true, magnets: true } };
   answers = (url, credentials) => ({ body: credentials === "include" ? torrent() : "<html>Please sign in" });
   assert.equal((await download({ url: PHP, finalUrl: PHP })).cancelled, 1);
   assert.ok(opened[0][1].startsWith(inApp(`magnet:?xt=urn:btih:${HASH}`)));
@@ -129,8 +129,9 @@ test("with magnet links, also torrents behind a sign-in or with another name", a
 
 test("opens a magnet link in the tab where it was clicked, if that is on", async () => {
   const link = "magnet:?xt=urn:btih:abc&dn=x";
+  store = { torrents: { files: true, magnets: false } };
   assert.equal(await takeMagnet(link, 9), false);
-  store = { torrents: { files: true, magnets: true } };
+  store = {};
   assert.equal(await takeMagnet(link, 9), true);
   assert.equal(await takeMagnet("https://a.b/", 9), false);
   assert.deepEqual(opened, [[9, inApp(link)]]);

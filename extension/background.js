@@ -115,6 +115,7 @@ async function rescan(tab) {
     }
   }
   await chrome.scripting.executeScript({ target, files: ["overlay.js", "magnet.js"] }).catch(() => {});
+  await chrome.scripting.executeScript({ target, files: ["magnet-page.js"], world: "MAIN" }).catch(() => {});
   tell(tab);
 }
 
