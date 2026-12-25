@@ -1,4 +1,4 @@
-// "Open in Stream Player" in the menu of the right mouse button, for torrents. A normal click stays as it is.
+// Torrents for "Open in Stream Player" in the menu of the right mouse button. A normal click stays as it is.
 
 import { openLink } from "./links.js";
 
@@ -111,7 +111,7 @@ async function linkFor(link, incognito) {
   return file && magnetOf(file.bytes);
 }
 
-/** Runs as a part of the page, as only that can see its `window.open`. For the one click that `torrent-menu.js` makes. */
+/** Runs as a part of the page, as only that can see its `window.open`. For the one click that `menu.js` makes. */
 function catchOpen() {
   const open = window.open;
   const mine = function (...args) {
@@ -145,5 +145,5 @@ export async function openClicked({ linkUrl, frameId = 0 }, tab) {
   // Many buttons only tell where they go when they are clicked.
   await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, func: catchOpen, world: "MAIN" }).catch(() => {});
   if (await open([await tell("torrentClick")])) return;
-  await tell("torrentNone");
+  await tell("menuNone");
 }

@@ -43,23 +43,34 @@ function area() {
 let flows, google, popups, openPopups;
 /** What the tabs were told, and whether the browser is in front. */
 let told = [];
+/** The menu of the right mouse button, and the video that was under it. */
+let menu, chooseMenu, underMouse;
+let received;
 let inFront = true;
 let tokens = 0;
 globalThis.chrome = {
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor() {}, openPopup: async () => void popups++ },
-  webRequest: { onBeforeRequest: event(), onHeadersReceived: event() },
+  webRequest: { onBeforeRequest: event(), onHeadersReceived: { addListener: (f) => (received = f) } },
   tabs: {
     onUpdated: event(),
     onRemoved: event(),
     update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
-    sendMessage: async (id, { type }) => void (type === "pause" && told.push([id, type])),
+    sendMessage: async (id, { type }) => {
+      if (type === "pause") told.push([id, type]);
+      if (type === "menuVideo") return underMouse;
+    },
   },
-  contextMenus: { create() {}, removeAll() {}, onClicked: event() },
+  contextMenus: {
+    removeAll: (done) => ((menu = null), done()),
+    create: (entry) => (menu = entry),
+    update: async (id, change) => (assert.equal(id, menu.id), Object.assign(menu, change)),
+    onClicked: { addListener: (f) => (chooseMenu = f) },
+  },
   windows: { getAll: async () => [{ focused: false }, { focused: inFront }] },
   scripting: { executeScript: async () => [] },
   storage: { session: area(), local: area() },
   i18n: { getMessage: (name) => name, getUILanguage: () => "en" },
-  runtime: { id: ID, getContexts: async () => openPopups, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
+  runtime: { id: ID, onInstalled: { addListener: (f) => f() }, getContexts: async () => openPopups, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
   identity: {
     getRedirectURL: () => HOME,
     async launchWebAuthFlow(details) {
@@ -106,7 +117,7 @@ let files, requests, refuse, now, photo, photoType;
 const reply = (status, body, headers = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
 globalThis.fetch = async (address, { method = "GET", headers = {}, body } = {}) => {
   const url = new URL(address);
-  if (url.hostname === "cdn.example") return Object.defineProperty(url.pathname in cdn ? reply(200, cdn[url.pathname]) : reply(404, ""), "url", { value: address });
+  if (url.hostname === "cdn.example" || url.hostname.endsWith(".fbcdn.net")) return Object.defineProperty(url.pathname in cdn ? reply(200, cdn[url.pathname]) : reply(404, ""), "url", { value: address });
   if (url.hostname === "lh3.googleusercontent.com") {
     assert.equal(headers.Authorization, undefined);
     return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": photoType } });
@@ -143,6 +154,7 @@ const links = () => files.filter((f) => f.name.startsWith("link-"));
 const opened = async (f) => JSON.parse(new TextDecoder().decode(await open(key, SET, f.name, f.text)));
 
 await import("../extension/background.js");
+const { findVideos } = await import("../extension/find.js");
 const ask = (message, sender = POPUP) =>
   new Promise((resolve) => {
     if (onMessage(message, sender, resolve) !== true) resolve("refused");
@@ -617,4 +629,49 @@ test("both languages have every text that the extension uses", () => {
     if (!["needCode", "gone"].includes(error)) assert.ok(en[`error_${error}`], error);
   }
   assert.ok(en.error_other);
+});
+
+test("the menu of the right mouse button is grey until there is something to open", async () => {
+  const from = { id: ID, tab: TAB, frameId: 0 };
+  const say = (on) => new Promise((resolve) => onMessage({ type: "menuState", on }, from, resolve));
+  assert.equal(menu.enabled, false);
+  // The browser keeps videos apart from the page around them.
+  for (const some of ["link", "page", "frame", "image", "selection", "video"]) assert.ok(menu.contexts.includes(some), some);
+  await say(true);
+  assert.equal(menu.enabled, true);
+  await say(false);
+  assert.equal(menu.enabled, false);
+});
+
+test("the menu opens the video that was under the mouse", async () => {
+  told = [];
+  underMouse = { stream: { url: STREAM.url, kind: "hls" }, link: LINK };
+  chooseMenu({ frameId: 0 }, TAB);
+  for (let i = 0; i < 100 && !told.length; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(told[0], [7, "stream-player://open"]);
+});
+
+test("a piece of a Facebook file is taken as the whole file, and one with only sound is no video", async () => {
+  const at = (name) => `https://video.x.fbcdn.net/v/${name}.mp4?_nc_cat=1`;
+  // Only what the server is asked for without the piece is long enough.
+  cdn = { "/v/film.mp4": `0000ftypisom moov vide soun${" ".repeat(400000)}`, "/v/sound.mp4": `0000ftypisom moov soun mp4a${" ".repeat(400000)}` };
+  const load = (name) =>
+    received({
+      tabId: 7,
+      frameId: 0,
+      url: `${at(name)}&bytestart=0&byteend=300`,
+      method: "GET",
+      type: "xmlhttprequest",
+      statusCode: 200,
+      timeStamp: Date.now(),
+      responseHeaders: [{ name: "content-type", value: "video/mp4" }, { name: "content-length", value: "301" }],
+    });
+  const found = async () => (await findVideos(TAB)).streams.map((s) => s.url);
+  load("sound");
+  await rest(20);
+  assert.deepEqual(await found(), []);
+  load("film");
+  await rest(20);
+  assert.deepEqual(await found(), [at("film")]);
+  cdn = {};
 });

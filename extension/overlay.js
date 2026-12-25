@@ -136,7 +136,7 @@
       b.textContent = text;
       setTimeout(() => (b.textContent = old), 2500);
     };
-    const box = { host, link: answer.link, close: null };
+    const box = { host, link: answer.link, stream: { url: answer.url, kind: answer.kind }, close: null };
     function openMenu(opener) {
       if (box.close) return box.close();
       const menu = document.createElement("div");
@@ -174,8 +174,7 @@
         menu.replaceChildren(...items, item(t("later"), { later: true }));
       });
     }
-    const { link } = answer;
-    const stream = { url: answer.url, kind: answer.kind };
+    const { link, stream } = box;
     bar.append(
       button(`▶ ${t("open")}`, answer.label, async (b) => {
         await ask({ type: "open", stream, link });
@@ -236,6 +235,15 @@
       host.toggleAttribute("rest", !close && !video.paused && Date.now() - moved > REST);
       host.style.transform = `translate(${x}px, ${y}px)`;
     }
+  }
+
+  /** The video with a button at that place, also under what the player puts on top of it. For `menu.js`. */
+  function videoAt(x, y) {
+    for (const [video, { host, link, stream }] of boxes) {
+      const { top, left, right, bottom } = size(video);
+      if (!host.hasAttribute("away") && x >= left && x <= right && y >= top && y <= bottom) return { stream, link };
+    }
+    return null;
   }
 
   async function ask(message) {
@@ -335,6 +343,7 @@
     removeEventListener("keydown", escape, true);
     [...boxes.keys()].forEach(remove);
     delete globalThis.streamPlayerOverlay;
+    delete globalThis.streamPlayerVideoAt;
   }
 
   MEDIA.forEach((type) => document.addEventListener(type, soon, true));
@@ -347,6 +356,7 @@
   chrome.runtime.onMessage.addListener(changed);
   chrome.storage.onChanged.addListener(stored);
   globalThis.streamPlayerOverlay = soon;
+  globalThis.streamPlayerVideoAt = videoAt;
   chrome.storage.local.get(SKIPPED).then((all) => {
     skipped = new Set(all[SKIPPED] ?? []);
     soon();

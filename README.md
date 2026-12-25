@@ -46,10 +46,11 @@ On Facebook the link of the video is read from the page. If the page does not co
 Facebook sends apart, are put into one link that the app joins. **Scan again** looks at the page anew without loading
 it again, also for videos from before the extension was installed.
 
-## Torrents
+## Right-click
 
-Right-click a magnet link, a torrent file or a download button, and choose **Open in Stream Player**. A normal click stays as it is: your usual
-download program gets it.
+Right-click a video that has a button of the extension, a magnet link, a torrent file or a download button, and choose **Open in Stream Player**.
+It is grey where nothing was found. For buttons and download links that only tell where they go when they are clicked, it can be chosen, and
+says so if it was nothing. A normal click stays as it is: your usual download program gets the torrent.
 
 - For a button that is no link, the extension clicks it for you and takes the address that the page then wants to open.
 - A torrent that needs your sign-in, or whose address does not end in `.torrent`, is loaded with your cookies and becomes a magnet link. Torrents

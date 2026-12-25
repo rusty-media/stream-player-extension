@@ -230,10 +230,10 @@
   "goOnInPopup": {
     "message": "Tiếp tục trong popup của tiện ích: nếu nó chưa mở, hãy bấm vào biểu tượng."
   },
-  "openTorrent": {
+  "openHere": {
     "message": "Mở bằng Stream Player"
   },
-  "noTorrent": {
-    "message": "Không tìm thấy torrent ở đây."
+  "nothingHere": {
+    "message": "Không có gì ở đây để mở bằng Stream Player."
   }
 }
