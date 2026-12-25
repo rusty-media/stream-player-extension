@@ -33,6 +33,7 @@ function openButton(link, opened) {
     await opened();
     $("status").textContent = t("opening");
     await chrome.tabs.update(tab.id, { url: openLink(link) });
+    await chrome.runtime.sendMessage({ type: "opened", tab: tab.id });
   });
   return button;
 }

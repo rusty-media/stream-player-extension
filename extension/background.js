@@ -129,12 +129,34 @@ async function match(videos, { tab, frameId }) {
   });
 }
 
+/** How long the person may take to allow that the browser opens the app. */
+const OPENING = 30000;
+const GLANCE = 400;
+
+/** Stops the videos of a tab once the app is in front. Nothing tells whether it opened, but then the browser is not in front any more. */
+async function pauseWhenOpened(tab) {
+  const end = Date.now() + OPENING;
+  // Twice in a row, as the focus may be nowhere for a moment.
+  for (let away = 0; away < 2; ) {
+    if (Date.now() > end) return;
+    await new Promise((resolve) => setTimeout(resolve, GLANCE));
+    const popup = (await chrome.runtime.getContexts({ contextTypes: ["POPUP"] })).length;
+    away = popup || (await chrome.windows.getAll()).some((w) => w.focused) ? 0 : away + 1;
+  }
+  await chrome.tabs.sendMessage(tab, { type: "pause" });
+}
+
 const answers = {
   match: ({ videos }, sender) => match(videos, sender),
   rescan: ({ tab }) => rescan(tab),
+  /** The popup has opened a link of `tab` itself. */
+  async opened({ tab }, sender) {
+    pauseWhenOpened(sender.tab?.id ?? tab).catch(() => {});
+  },
   copied: ({ stream }, { tab }) => markUsed(tab, stream, "copy"),
   async open({ stream, link }, { tab }) {
     await chrome.tabs.update(tab.id, { url: openLink(link) });
+    pauseWhenOpened(tab.id).catch(() => {});
     await markUsed(tab, stream, "open");
   },
 };

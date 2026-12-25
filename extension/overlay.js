@@ -305,6 +305,8 @@
   };
   const changed = (message) => {
     if (message.type === "changed") soon();
+    // The app plays it now. Small ones are pictures that move, not what the person watches.
+    if (message.type === "pause") [...document.querySelectorAll("video")].filter((v) => !v.paused && big(v)).forEach((v) => v.pause());
   };
   const stored = (changes, area) => {
     if (area !== "local" || !changes[SKIPPED]) return;

@@ -40,6 +40,7 @@ or to add it to the watch list. ✕ is for a video that was taken for the wrong 
 
 **Open in app** uses links that begin with `stream-player://`. On macOS they work once a `Stream Player.app`
 that knows them is installed (built after version 0.2.0 was released); the browser asks before it opens the app. Other systems need **Copy link**.
+When the app comes to the front, the video on the page stops.
 
 On Facebook the link of the video is read from the page. If the page does not contain it, picture and sound, which
 Facebook sends apart, are put into one link that the app joins. **Scan again** looks at the page anew without loading

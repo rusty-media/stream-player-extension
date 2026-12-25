@@ -41,11 +41,20 @@ function area() {
 
 /** Each window or silent try of Google, and what it answers. */
 let flows, google, popups, openPopups;
+/** What the tabs were told, and whether the browser is in front. */
+let told = [];
+let inFront = true;
 let tokens = 0;
 globalThis.chrome = {
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor() {}, openPopup: async () => void popups++ },
   webRequest: { onBeforeRequest: event(), onHeadersReceived: event() },
-  tabs: { onUpdated: event(), onRemoved: event(), sendMessage: async () => {} },
+  tabs: {
+    onUpdated: event(),
+    onRemoved: event(),
+    update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
+    sendMessage: async (id, { type }) => void (type === "pause" && told.push([id, type])),
+  },
+  windows: { getAll: async () => [{ focused: false }, { focused: inFront }] },
   scripting: { executeScript: async () => [] },
   storage: { session: area(), local: area() },
   i18n: { getMessage: (name) => name, getUILanguage: () => "en" },
@@ -552,6 +561,35 @@ test("the button on a video that can be heard takes the playlist with the sound"
   assert.equal(await button(["lone"], true), null);
   assert.equal(await button(["lone"], false), url("lone"));
   cdn = {};
+});
+
+const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("the video on the page stops once the app is in front, and not before", async () => {
+  [told, inFront] = [[], true];
+  await ask({ type: "open", stream: STREAM, link: LINK }, PAGE);
+  await rest(1200);
+  // The browser still asks whether it may open the app.
+  assert.deepEqual(told, [[7, "stream-player://open"]]);
+  inFront = false;
+  await rest(1200);
+  assert.deepEqual(told.slice(1), [[7, "pause"]]);
+});
+
+test("the popup is no app: the video stops only when that is closed, too", async () => {
+  [told, inFront, openPopups] = [[], false, [{}]];
+  await ask({ type: "opened", tab: 7 });
+  await rest(1200);
+  assert.deepEqual(told, []);
+  openPopups = [];
+  await rest(1200);
+  assert.deepEqual(told, [[7, "pause"]]);
+  // A page can only stop its own videos.
+  told = [];
+  await ask({ type: "opened", tab: 8 }, PAGE);
+  await rest(1200);
+  assert.deepEqual(told, [[7, "pause"]]);
+  inFront = true;
 });
 
 test("the manifest has the ID that Google knows, and no secret is in the extension", async () => {
