@@ -48,16 +48,13 @@ it again, also for videos from before the extension was installed.
 
 ## Torrents
 
-When the browser is about to download a torrent file, from a link or a button, the extension opens it in Stream Player instead. It loads the
-file once without cookies, as the app does, to see whether the app can get it. If not, the download goes on as always.
+Right-click a magnet link, a torrent file or a download button, and choose **Open in Stream Player**. A normal click stays as it is: your usual
+download program gets it.
 
-Magnet links go to Stream Player, too, and not to the program that the system has for them, whether the page has a link or a button. Hold
-Shift, Alt, Ctrl or Cmd to click as usual. A page cannot do this by itself: it only counts right after a click or a key.
-
-A torrent that needs your sign-in, or whose address does not end in `.torrent`, is loaded with your cookies and becomes a magnet link. Torrents
-of private trackers are left alone, as those do not allow it.
-
-Both can be switched off under **Torrents** in the popup. Magnet links need a version of the app after 0.3.0.
+- For a button that is no link, the extension clicks it for you and takes the address that the page then wants to open.
+- A torrent that needs your sign-in, or whose address does not end in `.torrent`, is loaded with your cookies and becomes a magnet link. Torrents
+  of private trackers are left alone then, as those do not allow it.
+- Magnet links need a version of the app after 0.3.0.
 
 ## Send
 

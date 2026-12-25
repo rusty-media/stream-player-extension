@@ -3,7 +3,7 @@
 
 import { classify, facebookFile, matchVideo, openLink, wholeSize, youtubePage } from "./links.js";
 import { describe, findVideos, forgetInspected, linkOf, markUsed, tabKey as key } from "./find.js";
-import { takeDownload, takeMagnet } from "./torrent.js";
+import { openClicked } from "./torrent.js";
 import { answers as sending, fromPopup, needsPopup } from "./send.js";
 
 const MAX_STREAMS = 40;
@@ -89,7 +89,17 @@ chrome.tabs.onUpdated.addListener((tab, { url }) => {
 
 chrome.tabs.onRemoved.addListener((tab) => enqueue(() => chrome.storage.session.remove(key(tab))));
 
-chrome.downloads.onDeterminingFilename.addListener(takeDownload);
+// The worker starts often: the same entry again, not one more.
+chrome.contextMenus.removeAll(() =>
+  chrome.contextMenus.create({
+    id: "torrent",
+    title: chrome.i18n.getMessage("openTorrent"),
+    contexts: ["link", "page", "image", "selection"],
+    documentUrlPatterns: ["http://*/*", "https://*/*"],
+  }),
+);
+// Not into the log: the error may tell something about the link.
+chrome.contextMenus.onClicked.addListener((info, tab) => void openClicked(info, tab).catch(() => {}));
 
 /** Runs in every frame of a page: what it has loaded so far. */
 function loadedLinks() {
@@ -114,8 +124,7 @@ async function rescan(tab) {
       if (kind) await note(tab, { url, kind, size: null, at, frame });
     }
   }
-  await chrome.scripting.executeScript({ target, files: ["overlay.js", "magnet.js"] }).catch(() => {});
-  await chrome.scripting.executeScript({ target, files: ["magnet-page.js"], world: "MAIN" }).catch(() => {});
+  await chrome.scripting.executeScript({ target, files: ["overlay.js", "torrent-menu.js"] }).catch(() => {});
   tell(tab);
 }
 
@@ -157,7 +166,6 @@ const answers = {
   async opened({ tab }, sender) {
     pauseWhenOpened(sender.tab?.id ?? tab).catch(() => {});
   },
-  magnet: ({ link }, { tab }) => takeMagnet(link, tab.id),
   copied: ({ stream }, { tab }) => markUsed(tab, stream, "copy"),
   async open({ stream, link }, { tab }) {
     await chrome.tabs.update(tab.id, { url: openLink(link) });

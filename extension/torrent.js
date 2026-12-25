@@ -1,16 +1,10 @@
-// Torrents open in the app instead of being downloaded.
+// "Open in Stream Player" in the menu of the right mouse button, for torrents. A normal click stays as it is.
 
 import { openLink } from "./links.js";
 
-/** The settings, also read by `magnet.js`. Version 0.3.0 of the app does not take magnet links from here yet. */
-export const TORRENTS = "torrents";
-const USUAL = { files: true, magnets: true };
-export const torrentSettings = async () => ({ ...USUAL, ...(await chrome.storage.local.get(TORRENTS))[TORRENTS] });
-
 const MAX_FILE = 10 << 20;
 const MAX_TRACKERS = 20;
-/** The browser waits so long with the download. */
-const PATIENCE = 8000;
+const PATIENCE = 10000;
 
 // ---- torrent files ----
 
@@ -90,13 +84,10 @@ function isTorrentFile(bytes) {
 /** The app knows a web link to a torrent by its name. */
 const hasName = (url) => /^https?:/.test(url) && /\.torrent$/i.test(new URL(url).pathname);
 
-export const isTorrent = ({ url, finalUrl, mime, filename }) =>
-  /^application\/x-bittorrent\b/i.test(mime ?? "") || /\.torrent$/i.test(filename ?? "") || [url, finalUrl].some((u) => u && hasName(u));
-
 /** The torrent file at `url`, and its address after redirects, or null. */
 async function load(url, credentials) {
   try {
-    const answer = await fetch(url, { credentials, signal: AbortSignal.timeout(PATIENCE / 2) });
+    const answer = await fetch(url, { credentials, signal: AbortSignal.timeout(PATIENCE) });
     if (!answer.ok || Number(answer.headers.get("content-length")) > MAX_FILE) return null;
     const bytes = new Uint8Array(await answer.arrayBuffer());
     return bytes.length <= MAX_FILE && isTorrentFile(bytes) ? { bytes, url: answer.url } : null;
@@ -105,48 +96,54 @@ async function load(url, credentials) {
   }
 }
 
-/** The link with which the app can open what the browser is about to download, or null. */
-async function linkFor({ url, finalUrl, incognito }, { magnets }) {
-  const address = finalUrl || url;
+const isMagnet = (link) => /^magnet:\?/i.test(link);
+
+/** The link with which the app can open the torrent at `link`, or null if there is none. */
+async function linkFor(link, incognito) {
+  if (isMagnet(link)) return link;
+  if (!/^https?:/.test(link)) return null;
   // The app asks without the cookies of the browser.
-  const open = await load(address, "omit");
-  const named = open && [open.url, address].find(hasName);
+  const open = await load(link, "omit");
+  const named = open && [open.url, link].find(hasName);
   if (named) return named;
-  if (!magnets) return null;
   // The background has the cookies of the normal windows only.
-  const file = open ?? (incognito ? null : await load(address, "include"));
+  const file = open ?? (incognito ? null : await load(link, "include"));
   return file && magnetOf(file.bytes);
 }
 
-// ---- opening ----
-
-async function openIn(tab, link) {
-  const url = openLink(link);
-  if (tab === undefined) await chrome.tabs.create({ url });
-  else await chrome.tabs.update(tab, { url });
+/** Runs as a part of the page, as only that can see its `window.open`. For the one click that `torrent-menu.js` makes. */
+function catchOpen() {
+  const open = window.open;
+  const mine = function (...args) {
+    const link = new URL(args[0] || "about:blank", document.baseURI).href;
+    const goesOn = window.dispatchEvent(new CustomEvent("stream-player-open", { detail: link, cancelable: true }));
+    return goesOn ? open.apply(this, args) : null;
+  };
+  window.open = mine;
+  setTimeout(() => window.open === mine && (window.open = open), 5000);
 }
 
-/** For `downloads.onDeterminingFilename`: the browser waits until `goOn` is called, before it asks where to save. */
-export function takeDownload(item, goOn) {
-  if (item.byExtensionId === chrome.runtime.id || !/^https?:/.test(item.finalUrl || item.url) || !isTorrent(item)) return false;
-  (async () => {
-    const settings = await torrentSettings();
-    const link = settings.files && (await linkFor(item, settings));
-    if (!link) return;
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    await openIn(tab?.id, link);
-    await chrome.downloads.cancel(item.id);
-    await chrome.downloads.erase({ id: item.id });
-  })()
-    // Without a word about the link: the download goes on as always.
-    .catch(() => {})
-    .finally(() => goOn());
-  return true;
-}
-
-/** Whether a magnet link that was clicked in `tab` went to the app. */
-export async function takeMagnet(link, tab) {
-  if (!/^magnet:\?/i.test(link ?? "") || !(await torrentSettings()).magnets) return false;
-  await openIn(tab, link);
-  return true;
+/** The menu was chosen in `tab`. */
+export async function openClicked({ linkUrl, frameId = 0 }, tab) {
+  const tell = (type) => chrome.tabs.sendMessage(tab.id, { type }, { frameId }).catch(() => null);
+  const tried = new Set();
+  /** Whether one of the links went to the app. */
+  const open = async (links) => {
+    // Magnet links need no look at the server.
+    for (const some of links.filter(Boolean).sort((a, b) => isMagnet(b) - isMagnet(a))) {
+      if (tried.has(some)) continue;
+      tried.add(some);
+      const link = await linkFor(some, tab.incognito);
+      if (!link) continue;
+      await chrome.tabs.update(tab.id, { url: openLink(link) });
+      return true;
+    }
+    return false;
+  };
+  if (await open([linkUrl])) return;
+  if (await open((await tell("torrentLinks")) ?? [])) return;
+  // Many buttons only tell where they go when they are clicked.
+  await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, func: catchOpen, world: "MAIN" }).catch(() => {});
+  if (await open([await tell("torrentClick")])) return;
+  await tell("torrentNone");
 }

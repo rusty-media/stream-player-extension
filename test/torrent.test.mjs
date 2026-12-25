@@ -15,15 +15,16 @@ const INFO = { name: "Phim Đà Nẵng", "piece length": 16384, length: 5, piece
 const torrent = (more = {}, info = {}) => code({ announce: "udp://t.example:80/announce", info: { ...INFO, ...info }, ...more });
 const HASH = createHash("sha1").update(code(INFO)).digest("hex");
 
-let store, opened, cancelled, erased, answers, asked;
+let opened, asked, told, patched, answers, page;
 globalThis.chrome = {
-  runtime: { id: "me" },
-  storage: { local: { get: async (name) => (name in store ? { [name]: store[name] } : {}) } },
+  scripting: { executeScript: async ({ target }) => void patched.push(target) },
   tabs: {
-    query: async () => [{ id: 7 }],
     update: async (id, { url }) => void opened.push([id, url]),
+    sendMessage: async (id, { type }, { frameId }) => {
+      told.push([type, frameId]);
+      return page[type];
+    },
   },
-  downloads: { cancel: async (id) => void cancelled.push(id), erase: async ({ id }) => void erased.push(id) },
 };
 globalThis.fetch = async (url, { credentials }) => {
   asked.push([url, credentials]);
@@ -32,33 +33,18 @@ globalThis.fetch = async (url, { credentials }) => {
   const { body, status = 200, final = url } = answer;
   return Object.defineProperty(new Response(body, { status }), "url", { value: final });
 };
-const { isTorrent, magnetOf, takeDownload, takeMagnet } = await import("../extension/torrent.js");
+const { magnetOf, openClicked } = await import("../extension/torrent.js");
 
 beforeEach(() => {
-  [store, opened, cancelled, erased, asked] = [{}, [], [], [], []];
+  [opened, asked, told, patched, page] = [[], [], [], [], {}];
   answers = () => ({ body: torrent() });
 });
 
 const FILE = "https://site.example/get/film.torrent?k=1";
 const PHP = "https://site.example/download.php?id=5";
+const MAGNET = "magnet:?xt=urn:btih:abc&dn=x";
 const inApp = (link) => `stream-player://open?url=${encodeURIComponent(link)}`;
-const item = (more) => ({ id: 3, url: FILE, finalUrl: FILE, mime: "application/x-bittorrent", filename: "film.torrent", ...more });
-
-/** What the browser sees: whether it had to wait, and whether the download goes on. */
-async function download(more) {
-  let goesOn = 0;
-  const waits = takeDownload(item(more), () => goesOn++);
-  for (let i = 0; waits && !goesOn && i < 200; i++) await new Promise((r) => setTimeout(r, 5));
-  return { waits: waits === true, goesOn, cancelled: cancelled.length };
-}
-
-test("knows a torrent by its type or name", () => {
-  assert.ok(isTorrent(item({ filename: "", finalUrl: PHP, url: PHP })));
-  for (const more of [{ filename: "C:\\x\\Film.TORRENT" }, { finalUrl: FILE }]) {
-    assert.ok(isTorrent(item({ mime: "application/octet-stream", filename: "", finalUrl: PHP, url: PHP, ...more })));
-  }
-  assert.ok(!isTorrent(item({ mime: "application/zip", filename: "film.torrent.zip", finalUrl: PHP, url: PHP })));
-});
+const choose = (info, tab) => openClicked({ frameId: 2, ...info }, { id: 7, incognito: false, ...tab });
 
 test("reads the hash, the name and the trackers of a torrent", async () => {
   const link = await magnetOf(torrent({ "announce-list": [["udp://t.example:80/announce", "https://u.example/a"], ["file:///etc/hosts"]], zzz: [1, { a: "b" }] }));
@@ -79,60 +65,55 @@ test("makes no magnet link of what is damaged, private, or only of version 2", a
   assert.equal(await magnetOf(code({ info: { ...second, "meta version": 2 } })), null);
 });
 
-test("a download of a torrent goes to the app instead", async () => {
-  assert.deepEqual(await download(), { waits: true, goesOn: 1, cancelled: 1 });
+test("opens a magnet link that was clicked at once", async () => {
+  await choose({ linkUrl: MAGNET });
+  assert.deepEqual(opened, [[7, inApp(MAGNET)]]);
+  assert.deepEqual([asked, told], [[], []]);
+});
+
+test("opens a torrent file, if the app can load it without cookies", async () => {
+  await choose({ linkUrl: FILE });
   assert.deepEqual(opened, [[7, inApp(FILE)]]);
-  assert.deepEqual([cancelled, erased], [[3], [3]]);
-  // The app gets it without the cookies, so this has to work without them.
   assert.deepEqual(asked, [[FILE, "omit"]]);
 });
 
 test("takes the address after redirects, as the app knows a torrent by its name", async () => {
   answers = () => ({ body: torrent(), final: FILE });
-  await download({ url: PHP, finalUrl: PHP });
+  await choose({ linkUrl: PHP });
   assert.deepEqual(opened, [[7, inApp(FILE)]]);
 });
 
-test("leaves other downloads, its own ones and those from memory alone", async () => {
-  for (const more of [{ mime: "application/zip", filename: "a.zip", url: "https://a.b/a.zip", finalUrl: "https://a.b/a.zip" }, { byExtensionId: "me" }, { url: "blob:https://a.b/1", finalUrl: "blob:https://a.b/1" }]) {
-    assert.deepEqual(await download(more), { waits: false, goesOn: 0, cancelled: 0 });
-  }
-  assert.equal(asked.length, 0);
-});
-
-test("switched off, the browser downloads as always", async () => {
-  store = { torrents: { files: false, magnets: true } };
-  assert.deepEqual(await download(), { waits: true, goesOn: 1, cancelled: 0 });
-  assert.equal(asked.length, 0);
-});
-
-test("what the app could not load goes on as a normal download", async () => {
-  for (const answer of [null, { body: "<html>Please sign in" }, { body: "", status: 403 }]) {
-    answers = () => answer;
-    assert.deepEqual(await download(), { waits: true, goesOn: 1, cancelled: 0 });
-  }
-  store = { torrents: { files: true, magnets: false } };
-  answers = () => ({ body: torrent() });
-  assert.deepEqual(await download({ url: PHP, finalUrl: PHP }), { waits: true, goesOn: 1, cancelled: 0 });
-  assert.equal(opened.length, 0);
-});
-
-test("with magnet links, also torrents behind a sign-in or with another name", async () => {
+test("makes a magnet link for a torrent behind a sign-in, but not in a private window", async () => {
   answers = (url, credentials) => ({ body: credentials === "include" ? torrent() : "<html>Please sign in" });
-  assert.equal((await download({ url: PHP, finalUrl: PHP })).cancelled, 1);
+  await choose({ linkUrl: PHP });
   assert.ok(opened[0][1].startsWith(inApp(`magnet:?xt=urn:btih:${HASH}`)));
   // This worker only has the cookies of the normal windows.
-  asked = [];
-  assert.deepEqual(await download({ incognito: true }), { waits: true, goesOn: 1, cancelled: 1 });
-  assert.deepEqual(asked.map(([, credentials]) => credentials), ["omit"]);
+  [opened, asked] = [[], []];
+  await choose({ linkUrl: PHP }, { incognito: true });
+  assert.deepEqual([opened, asked], [[], [[PHP, "omit"]]]);
 });
 
-test("opens a magnet link in the tab where it was clicked, if that is on", async () => {
-  const link = "magnet:?xt=urn:btih:abc&dn=x";
-  store = { torrents: { files: true, magnets: false } };
-  assert.equal(await takeMagnet(link, 9), false);
-  store = {};
-  assert.equal(await takeMagnet(link, 9), true);
-  assert.equal(await takeMagnet("https://a.b/", 9), false);
-  assert.deepEqual(opened, [[9, inApp(link)]]);
+test("finds the link in the page around a button", async () => {
+  page.torrentLinks = ["https://site.example/about", MAGNET];
+  answers = () => ({ body: "<html>" });
+  await choose({});
+  assert.deepEqual(opened, [[7, inApp(MAGNET)]]);
+  assert.deepEqual(told, [["torrentLinks", 2]]);
+  assert.equal(patched.length, 0);
+});
+
+test("clicks a button that does not tell its link", async () => {
+  page = { torrentLinks: [], torrentClick: FILE };
+  await choose({});
+  assert.deepEqual(opened, [[7, inApp(FILE)]]);
+  assert.deepEqual(patched, [{ tabId: 7, frameIds: [2] }]);
+});
+
+test("says so if there is no torrent", async () => {
+  page = { torrentLinks: [], torrentClick: null };
+  await choose({ linkUrl: "javascript:void(0)" });
+  answers = () => null;
+  await choose({ linkUrl: PHP });
+  assert.equal(opened.length, 0);
+  assert.deepEqual(told.filter(([type]) => type === "torrentNone").length, 2);
 });

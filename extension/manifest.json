@@ -10,10 +10,8 @@
   "action": { "default_popup": "popup.html", "default_title": "__MSG_name__" },
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
-    { "matches": ["http://*/*", "https://*/*"], "js": ["overlay.js"], "all_frames": true, "match_about_blank": false },
-    { "matches": ["http://*/*", "https://*/*"], "js": ["magnet.js"], "all_frames": true, "run_at": "document_start" },
-    { "matches": ["http://*/*", "https://*/*"], "js": ["magnet-page.js"], "all_frames": true, "run_at": "document_start", "world": "MAIN" }
+    { "matches": ["http://*/*", "https://*/*"], "js": ["overlay.js", "torrent-menu.js"], "all_frames": true, "match_about_blank": false }
   ],
-  "permissions": ["webRequest", "storage", "scripting", "identity", "downloads"],
+  "permissions": ["webRequest", "storage", "scripting", "identity", "contextMenus"],
   "host_permissions": ["http://*/*", "https://*/*"]
 }

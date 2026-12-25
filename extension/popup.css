@@ -49,6 +49,4 @@ button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px 
 .off .what { color: var(--muted); font-weight: 400; }
 details { margin-top: 12px; }
 summary { cursor: pointer; }
-#torrents label { display: flex; gap: 8px; margin-top: 8px; }
-#torrents p { font-size: 12px; }
 #status:empty { display: none; }
