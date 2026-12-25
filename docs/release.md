@@ -1,9 +1,10 @@
 # Release
 
 1. Raise `version` in `extension/manifest.json` and merge it into `main`.
-2. Tag it: `git tag v0.5.1 && git push origin v0.5.1`.
-3. The workflow **Release** tests and packs it and makes the release on GitHub. Then it waits for your approval and sends it to the review
-   of the Chrome Web Store. The store publishes it by itself once it is approved.
+2. On GitHub, open **Actions**, **Release**, **Run workflow** with the branch `main`, or run `gh workflow run release.yml --ref main`.
+   Without the store: untick **Also send it to the Chrome Web Store**, or add `-f store=false`. Nothing starts it by itself.
+3. It tests and packs `main`, and makes the tag and the release on GitHub. Then it waits for your approval and sends it to the review of the
+   Chrome Web Store. The store publishes it by itself once it is approved.
 
 A job that failed can run again. The store takes each version only once, and no new one while it still reviews another.
 
@@ -42,7 +43,7 @@ echo "$POOL/providers/extension"
 ```
 
 1. Dashboard, **Account**: add `chrome-web-store@<project ID>.iam.gserviceaccount.com` as the service account.
-2. GitHub, **Settings**, **Environments**: make `production`, with yourself as **Required reviewer**, and allow only tags `v*`. Do this
+2. GitHub, **Settings**, **Environments**: make `production`, with yourself as **Required reviewer**, and allow only the branch `main`. Do this
    before the next step: without it, GitHub makes the environment by itself and asks nobody.
 3. GitHub, **Settings**, **Secrets and variables**, **Actions**, **Variables** of the repository. None of them is secret:
 
