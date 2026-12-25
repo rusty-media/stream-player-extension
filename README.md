@@ -67,7 +67,7 @@ It works in Microsoft Edge and Chrome.
    picture at the top of the popup. The window of Google closes the popup; if it does not come back, open it again.
 3. Enter the sync code once. The app shows it under **Settings**, **Account**, **Show sync code**. The link is sent then.
 
-After that, **Send to** opens the list of your devices, and a click on one of them sends the link. Devices are offered if they used sync in the last 30 days. A link opens
+After that, **Send to…** opens a window with your devices, and a click on one of them sends the link. Devices are offered if they used sync in the last 30 days. A link opens
 within seconds, or when the app is started next; after 7 days it is deleted unread.
 
 **Add to watch list** needs the same sign-in and code, but no device: the link stays until you remove it in the app. The

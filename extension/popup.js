@@ -64,37 +64,63 @@ async function ask(type, more) {
   showSending(await chrome.runtime.sendMessage({ type, ...more }).catch(() => null));
 }
 
-function deviceButtons(pick) {
-  return sending.devices.map((device) => {
-    const button = node("button", "", device.name);
-    button.title = device.name;
-    button.disabled = sending.busy;
-    button.addEventListener("click", () => pick(device.id));
-    return button;
-  });
+/** What the dialog with the devices is open for: a text about the video, and what to do with the chosen one. */
+let choosing = null;
+/** Whether the person was already asked for the device of a link that waits. */
+let asked = false;
+
+function choose(what, pick) {
+  choosing = { what, pick };
+  showSending(sending);
+}
+
+/** The dialog lies over the popup, which is only as high as what is in it. */
+function showDevices() {
+  if (!canChoose()) choosing = null;
+  const box = $("choose");
+  if (choosing) {
+    const { what, pick } = choosing;
+    const rows = sending.devices.map((device) => {
+      const button = node("button", "", device.name);
+      button.title = device.name;
+      button.addEventListener("click", () => {
+        choosing = null;
+        pick(device.id);
+      });
+      return button;
+    });
+    const again = node("button", "again", `↻ ${t("lookAgain")}`);
+    again.addEventListener("click", async () => {
+      await ask("sendSignIn");
+      // What went wrong is written in the popup.
+      if (sending.result?.error) box.close();
+    });
+    for (const button of [...rows, again]) button.disabled = sending.busy;
+    $("chooseWhat").textContent = what;
+    $("chooseList").replaceChildren(...rows, again);
+    if (!box.open) box.showModal();
+    document.body.style.minHeight = `${Math.min(box.scrollHeight + 40, 560)}px`;
+  } else if (box.open) box.close();
 }
 
 /** Whether there are devices to choose from. */
 const canChoose = () => Boolean(sending?.ready && sending.devices.length);
 
 function sendButtons(stream, line) {
-  const [main, list, later] = [node("button"), node("div", "menu"), node("button", "", t("later"))];
+  const [main, later] = [node("button"), node("button", "", t("later"))];
   const { id, url, title, incognito } = tab;
-  const send = (to, later) => {
-    sender.open = false;
-    return ask("sendLink", { link: stream.link, stream, tab: { id, url, title, incognito }, to, later });
-  };
+  const send = (to, later) =>
+    ask("sendLink", { link: stream.link, stream, tab: { id, url, title, incognito }, to, later });
   later.addEventListener("click", () => send(undefined, true));
-  const sender = { stream, line, main, list, later, send, open: false };
   main.addEventListener("click", async () => {
     // It goes on with the sign-in, the code or the search for devices.
     if (!canChoose()) return send();
-    sender.open = !sender.open;
-    showSending(sending);
-    if (sender.open) showSending((await chrome.runtime.sendMessage({ type: "sendState", fresh: true })) ?? sending);
+    // A page may have several videos.
+    choose(`${title} · ${describe(stream)}`, send);
+    showSending((await chrome.runtime.sendMessage({ type: "sendState", fresh: true })) ?? sending);
   });
-  senders.push(sender);
-  return { main, list, later };
+  senders.push({ stream, line, main, later });
+  return { main, later };
 }
 
 const PERSON = "M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z";
@@ -126,16 +152,10 @@ function openAccount(open) {
 async function showSending(state) {
   sending = state ?? { ready: false, account: null, devices: [], to: null, ask: null, busy: false, result: { error: "other" } };
   const { ready, account, busy, result } = sending;
-  for (const { main, list, later, send, open } of senders) {
-    main.textContent = canChoose() ? t("sendToWhich") : t("send");
-    main.classList.toggle("drop", canChoose());
+  for (const { main, later } of senders) {
+    // The dots tell that something is asked first.
+    main.textContent = canChoose() ? `${t("sendToWhich")}…` : t("send");
     main.disabled = later.disabled = busy;
-    if (canChoose()) main.setAttribute("aria-expanded", String(open));
-    else main.removeAttribute("aria-expanded");
-    const again = node("button", "again", `↻ ${t("lookAgain")}`);
-    again.disabled = busy;
-    again.addEventListener("click", () => ask("sendSignIn"));
-    list.replaceChildren(...(open ? [...deviceButtons((to) => send(to)), again] : []));
   }
 
   const done = result?.to || result?.later;
@@ -144,12 +164,13 @@ async function showSending(state) {
   text.className = !busy && done ? "good" : "";
   if (busy) text.textContent = t("sendBusy");
   else if (result?.error) text.textContent = t(`error_${result.error}`);
-  else if (waiting === "device") text.textContent = t("chooseDevice");
   else if (result?.later) text.textContent = t("listed");
   else text.textContent = result?.to ? t("sent", result.to) : "";
   $("codeForm").hidden = waiting !== "code";
-  $("waitingFor").replaceChildren(...(waiting === "device" ? deviceButtons((id) => ask("sendLink", { to: id })) : []));
-  $("send").hidden = !text.textContent && !waiting;
+  $("send").hidden = !text.textContent && waiting !== "code";
+  if (waiting === "device" && !asked) choosing = { what: tab.title, pick: (id) => ask("sendLink", { to: id }) };
+  if (!busy) asked = waiting === "device";
+  showDevices();
 
   const known = account !== null || ready;
   accountOpen &&= known;
@@ -182,6 +203,16 @@ async function prepareSending() {
     event.preventDefault();
     if ($("code").value.trim()) ask("sendCode", { code: $("code").value });
   });
+  $("chooseTitle").textContent = t("chooseDevice");
+  $("chooseClose").title = t("close");
+  $("chooseClose").setAttribute("aria-label", t("close"));
+  $("chooseClose").addEventListener("click", () => $("choose").close());
+  $("choose").addEventListener("close", () => {
+    choosing = null;
+    document.body.style.minHeight = "";
+  });
+  // Beside the dialog.
+  $("choose").addEventListener("click", ({ target }) => target === $("choose") && $("choose").close());
   $("avatar").addEventListener("click", () => {
     if (sending.account === null && !sending.ready) ask("sendSignIn");
     else openAccount(!accountOpen);
@@ -309,9 +340,9 @@ for (const s of streams) {
     const open = openButton(s.link, () => use(s, "open", line));
     open.classList.toggle("main", first);
     const actions = node("div", "actions");
-    const { main, list, later } = sendButtons(s, line);
+    const { main, later } = sendButtons(s, line);
     actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)), later, main);
-    line.append(actions, list);
+    line.append(actions);
     const before = used.find((u) => u.url === s.url);
     if (before) showUsed(line, before);
     first = false;

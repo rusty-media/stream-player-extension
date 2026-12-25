@@ -233,6 +233,9 @@
   "nothingHere": {
     "message": "Không có gì ở đây để mở bằng Stream Player."
   },
+  "close": {
+    "message": "Đóng"
+  },
   "sendToWhich": {
     "message": "Gửi tới"
   }

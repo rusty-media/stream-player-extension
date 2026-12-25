@@ -3,7 +3,6 @@
   --muted: light-dark(#57606a, #9aa4b2);
   --line: light-dark(#d9dee4, #343b46);
   --accent: #c2410c;
-  --open: light-dark(#c2410c, #fb923c);
   --raised: light-dark(#f6f8fa, #1d2229);
   --hover: light-dark(#e7ebef, #2b323c);
   --done: light-dark(#1a7f37, #4ac26b);
@@ -19,19 +18,12 @@ p { margin: 8px 0 0; color: var(--muted); }
 .url { color: var(--muted); font-size: 12px; }
 .actions { display: flex; gap: 8px; margin-top: 8px; }
 .actions { flex-wrap: wrap; }
-.drop::after { display: inline-block; width: 6px; height: 6px; margin: 0 1px 3px 8px; border: solid currentColor; border-width: 0 2px 2px 0; content: ""; transform: rotate(45deg); }
-.drop[aria-expanded="true"] { border-color: var(--accent); color: var(--open); }
-.drop[aria-expanded="true"]::after { margin-bottom: -1px; transform: rotate(225deg); }
-.menu { display: grid; overflow: hidden; margin-top: 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); }
-.menu:empty { display: none; }
+.menu { display: grid; overflow: hidden; margin-top: 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); }
 .menu button { overflow: hidden; min-height: 36px; border: 0; border-radius: 0; text-align: left; text-overflow: ellipsis; }
 .menu button + button { border-top: 1px solid var(--line); }
 .menu button:hover:enabled { background: var(--hover); }
 .menu button:focus-visible { outline-offset: -2px; }
 .menu .again { color: var(--muted); font-size: 12px; }
-.devices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.devices:empty { display: none; }
-.devices button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #send { margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; }
 #sendText { margin: 0; color: inherit; }
 #sendText:empty { display: none; }
@@ -58,3 +50,10 @@ button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px 
 details { margin-top: 12px; }
 summary { cursor: pointer; }
 #status:empty { display: none; }
+dialog { box-sizing: border-box; width: calc(100% - 40px); max-height: calc(100% - 24px); padding: 0; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px #0008; }
+dialog::backdrop { background: #000a; }
+dialog > div { padding: 14px; }
+dialog header { margin: 0; }
+dialog p { margin-top: 2px; font-size: 12px; }
+#chooseClose { width: 32px; padding: 0; border-color: transparent; }
+#chooseClose:hover { background: var(--hover); }
