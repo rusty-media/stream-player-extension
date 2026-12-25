@@ -78,7 +78,7 @@ function deviceButtons(pick) {
 const canChoose = () => Boolean(sending?.ready && sending.devices.length);
 
 function sendButtons(stream, line) {
-  const [main, list, later] = [node("button"), node("div", "devices"), node("button", "", t("later"))];
+  const [main, list, later] = [node("button"), node("div", "menu"), node("button", "", t("later"))];
   const { id, url, title, incognito } = tab;
   const send = (to, later) => {
     sender.open = false;
@@ -127,11 +127,12 @@ async function showSending(state) {
   sending = state ?? { ready: false, account: null, devices: [], to: null, ask: null, busy: false, result: { error: "other" } };
   const { ready, account, busy, result } = sending;
   for (const { main, list, later, send, open } of senders) {
-    main.textContent = canChoose() ? `${t("sendToWhich")} ${open ? "▾" : "▸"}` : t("send");
+    main.textContent = canChoose() ? t("sendToWhich") : t("send");
+    main.classList.toggle("drop", canChoose());
     main.disabled = later.disabled = busy;
     if (canChoose()) main.setAttribute("aria-expanded", String(open));
     else main.removeAttribute("aria-expanded");
-    const again = node("button", "", t("lookAgain"));
+    const again = node("button", "again", `↻ ${t("lookAgain")}`);
     again.disabled = busy;
     again.addEventListener("click", () => ask("sendSignIn"));
     list.replaceChildren(...(open ? [...deviceButtons((to) => send(to)), again] : []));
@@ -309,7 +310,7 @@ for (const s of streams) {
     open.classList.toggle("main", first);
     const actions = node("div", "actions");
     const { main, list, later } = sendButtons(s, line);
-    actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)), main, later);
+    actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)), later, main);
     line.append(actions, list);
     const before = used.find((u) => u.url === s.url);
     if (before) showUsed(line, before);
