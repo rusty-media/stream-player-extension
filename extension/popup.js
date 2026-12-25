@@ -185,8 +185,10 @@ async function prepareSending() {
     if (sending.account === null && !sending.ready) ask("sendSignIn");
     else openAccount(!accountOpen);
   });
-  addEventListener("click", ({ target }) => {
-    if (accountOpen && !target.closest("#account, #avatar")) openAccount(false);
+  addEventListener("click", (event) => {
+    // Not by what was clicked: the picture in the button is a new one by now.
+    const path = event.composedPath();
+    if (accountOpen && !path.includes($("account")) && !path.includes($("avatar"))) openAccount(false);
   });
   $("goOn").textContent = t("codeDone");
   $("goOn").addEventListener("click", () => {
