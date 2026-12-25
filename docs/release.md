@@ -3,12 +3,15 @@
 1. Raise `version` in `extension/manifest.json` and merge it into `main`.
 2. On GitHub, open **Actions**, **Release**, **Run workflow** with the branch `main`, or run `gh workflow run release.yml --ref main`.
    Without the store: untick **Also send it to the Chrome Web Store**, or add `-f store=false`. Nothing starts it by itself.
-3. It tests and packs `main`, and makes the tag and the release on GitHub. Then it waits for your approval and sends it to the review of the
-   Chrome Web Store. The store publishes it by itself once it is approved.
+3. It tests and packs `main`, and makes a draft of the release on GitHub that only you can see. Running it again before you publish brings the
+   draft up to date, but keeps its text.
+4. Look at the draft under **Releases**, change the text if needed, and choose **Publish release**. Only this makes the tag.
+5. The store waits for your approval in the same run. Approve it, and the version goes to the review of the Chrome Web Store, which publishes
+   it by itself once it is approved.
 
 A job that failed can run again. The store takes each version only once, and no new one while it still reviews another.
 
-Until the steps below are done, there are only releases on GitHub.
+Until the steps below are done, there are only drafts on GitHub.
 
 ## Set up the store, once
 

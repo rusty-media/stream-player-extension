@@ -1,4 +1,4 @@
-# Started by hand: makes a release of main on GitHub, and sends it to the Chrome Web Store. See docs/release.md.
+# Started by hand: makes a draft of a release of main on GitHub, and sends it to the Chrome Web Store. See docs/release.md.
 name: Release
 
 on:
@@ -64,23 +64,32 @@ jobs:
         with:
           name: packages
           path: dist
-      - name: Make the release, or only replace its file
+      - name: Make the draft, or bring it up to date
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.package.outputs.version }}
         run: |
-          ZIP="dist/stream-player-extension-${VERSION}.zip"
-          if gh release view "v$VERSION" > /dev/null 2>&1; then
-            gh release upload "v$VERSION" "$ZIP" --clobber
-          else
-            gh release create "v$VERSION" "$ZIP" --target "$GITHUB_SHA" --generate-notes \
-              --title "Stream Player Link Finder ${VERSION}" --notes "SHA-256: \`$(sha256sum "$ZIP" | cut -d' ' -f1)\`"
-          fi
+          ZIP="dist/stream-player-extension-$VERSION.zip"
+          # Empty if there is none yet.
+          DRAFT="$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"v$VERSION\") | .isDraft")"
+          case "$DRAFT" in
+            "")
+              gh release create "v$VERSION" "$ZIP" --draft --target "$GITHUB_SHA" --generate-notes --title "Stream Player Link Finder $VERSION"
+              ;;
+            true)
+              # Keeps the text, as somebody may have changed it.
+              gh release edit "v$VERSION" --draft --target "$GITHUB_SHA"
+              gh release upload "v$VERSION" "$ZIP" --clobber
+              ;;
+            *)
+              echo "::notice::v$VERSION is published already and stays as it is"
+              ;;
+          esac
 
   store:
     needs: package
-    # Until docs/release.md is done, there are only releases on GitHub.
+    # Until docs/release.md is done, there are only drafts on GitHub.
     if: inputs.store && vars.CWS_ITEM_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
