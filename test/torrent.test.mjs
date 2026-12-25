@@ -115,5 +115,5 @@ test("says so if there is no torrent", async () => {
   answers = () => null;
   await choose({ linkUrl: PHP });
   assert.equal(opened.length, 0);
-  assert.deepEqual(told.filter(([type]) => type === "torrentNone").length, 2);
+  assert.deepEqual(told.filter(([type]) => type === "menuNone").length, 2);
 });

@@ -89,17 +89,27 @@ chrome.tabs.onUpdated.addListener((tab, { url }) => {
 
 chrome.tabs.onRemoved.addListener((tab) => enqueue(() => chrome.storage.session.remove(key(tab))));
 
-// The worker starts often: the same entry again, not one more.
-chrome.contextMenus.removeAll(() =>
-  chrome.contextMenus.create({
-    id: "torrent",
-    title: chrome.i18n.getMessage("openTorrent"),
-    contexts: ["link", "page", "image", "selection"],
-    documentUrlPatterns: ["http://*/*", "https://*/*"],
-  }),
+/** "Open in Stream Player" in the menu of the right mouse button. Grey until `menu.js` finds something under the mouse. */
+const MENU = "open";
+chrome.runtime.onInstalled.addListener(() =>
+  chrome.contextMenus.removeAll(() =>
+    chrome.contextMenus.create({
+      id: MENU,
+      title: chrome.i18n.getMessage("openHere"),
+      contexts: ["link", "page", "frame", "image", "selection", "video"],
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+      enabled: false,
+    }),
+  ),
 );
+
+async function openHere(info, tab) {
+  const video = await chrome.tabs.sendMessage(tab.id, { type: "menuVideo" }, { frameId: info.frameId ?? 0 }).catch(() => null);
+  if (video) await answers.open(video, { tab });
+  else await openClicked(info, tab);
+}
 // Not into the log: the error may tell something about the link.
-chrome.contextMenus.onClicked.addListener((info, tab) => void openClicked(info, tab).catch(() => {}));
+chrome.contextMenus.onClicked.addListener((info, tab) => void openHere(info, tab).catch(() => {}));
 
 /** Runs in every frame of a page: what it has loaded so far. */
 function loadedLinks() {
@@ -124,7 +134,7 @@ async function rescan(tab) {
       if (kind) await note(tab, { url, kind, size: null, at, frame });
     }
   }
-  await chrome.scripting.executeScript({ target, files: ["overlay.js", "torrent-menu.js"] }).catch(() => {});
+  await chrome.scripting.executeScript({ target, files: ["overlay.js", "menu.js"] }).catch(() => {});
   tell(tab);
 }
 
@@ -166,6 +176,7 @@ const answers = {
   async opened({ tab }, sender) {
     pauseWhenOpened(sender.tab?.id ?? tab).catch(() => {});
   },
+  menuState: ({ on }) => chrome.contextMenus.update(MENU, { enabled: on === true }),
   copied: ({ stream }, { tab }) => markUsed(tab, stream, "copy"),
   async open({ stream, link }, { tab }) {
     await chrome.tabs.update(tab.id, { url: openLink(link) });

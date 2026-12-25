@@ -1,9 +1,9 @@
 // The page's side of "Open in Stream Player" in the menu of the right mouse button: it knows what was under
-// the mouse, and where a button goes that is no link. See `torrent.js`.
+// the mouse, a video or a torrent, and where a button goes that is no link. See `torrent.js`.
 
 (() => {
-  if (globalThis.streamPlayerTorrent) return;
-  globalThis.streamPlayerTorrent = true;
+  if (globalThis.streamPlayerMenu) return;
+  globalThis.streamPlayerMenu = true;
 
   // Only with a whole hash: a script may put the link together from pieces.
   const LINK = /magnet:\?[^\s"'<>\\]*xt=urn:bt[im]h:[a-z0-9]{32}[^\s"'<>\\]*|https?:\/\/[^\s"'<>\\]+\.torrent\b[^\s"'<>\\)]*/gi;
@@ -13,7 +13,7 @@
   const PATIENCE = 4000;
 
   let path = [];
-  addEventListener("contextmenu", (e) => (path = e.composedPath().filter((n) => n instanceof Element)), true);
+  let video = null;
 
   const button = () => path.find((n) => n.matches(BUTTON)) ?? path[0];
 
@@ -32,6 +32,48 @@
     if (path[0]?.childElementCount === 0) found.push(...(path[0].textContent.slice(0, 5000).match(LINK) ?? []));
     return [...new Set(found)].slice(0, MAX_LINKS);
   }
+
+  const isTorrent = (link) => new RegExp(LINK.source, "i").test(link);
+
+  /** Whether it could be a torrent. Many links and buttons only tell where they go when they are clicked. */
+  function maybe() {
+    const node = button();
+    if (!node?.matches(BUTTON)) return Boolean(node) && getComputedStyle(node).cursor === "pointer" && !node.closest("a");
+    if (node.localName === "input") return /^(button|submit|image)$/.test(node.type);
+    if (node.localName !== "a" || node.hasAttribute("onclick") || node.hasAttribute("download")) return true;
+    // Most links are only other pages.
+    const href = node.getAttribute("href") ?? "";
+    return !href || /^(#|javascript:)/i.test(href) || /torrent|magnet|download|\bdl\b|tải/i.test(`${href} ${node.textContent.slice(0, 200)} ${node.title}`);
+  }
+
+  function look(e) {
+    path = e.composedPath().filter((n) => n instanceof Element);
+    // A link to a torrent may be on top of a video.
+    const torrent = links().some(isTorrent);
+    video = torrent ? null : (globalThis.streamPlayerVideoAt?.(e.clientX, e.clientY) ?? null);
+    return torrent || Boolean(video) || maybe();
+  }
+
+  /** The browser does not wait for us when it shows the menu, so it has to know before the click. */
+  let told = null;
+  let looked = 0;
+  function tell(e) {
+    if (!chrome.runtime?.id) return;
+    looked = Date.now();
+    const on = look(e);
+    if (on === told) return;
+    told = on;
+    chrome.runtime.sendMessage({ type: "menuState", on }).catch(() => {});
+  }
+  // Another frame or tab may have told something else meanwhile.
+  document.addEventListener("pointerenter", (e) => {
+    told = null;
+    tell(e);
+  });
+  addEventListener("focus", () => (told = null));
+  addEventListener("pointermove", (e) => Date.now() - looked > 60 && tell(e), { capture: true, passive: true });
+  addEventListener("pointerover", tell, { capture: true, passive: true });
+  addEventListener("contextmenu", tell, true);
 
   /** Clicks the button and tells where the page wants to go, instead of going there. */
   function click() {
@@ -70,7 +112,7 @@
     const host = document.createElement("div");
     host.style.cssText = "all:initial;position:fixed;z-index:2147483647;right:16px;bottom:16px";
     const note = document.createElement("div");
-    note.textContent = chrome.i18n.getMessage("noTorrent");
+    note.textContent = chrome.i18n.getMessage("nothingHere");
     note.style.cssText = "font:14px system-ui;color:#fff;background:#1c1917;border-radius:8px;padding:12px 16px;max-width:320px";
     note.setAttribute("role", "status");
     host.attachShadow({ mode: "closed" }).append(note);
@@ -79,8 +121,9 @@
   }
 
   chrome.runtime.onMessage.addListener(({ type }, _sender, reply) => {
-    if (type === "torrentLinks") reply(links());
-    else if (type === "torrentNone") none();
+    if (type === "menuVideo") reply(video);
+    else if (type === "torrentLinks") reply(links());
+    else if (type === "menuNone") none();
     else if (type === "torrentClick") {
       click().then(reply);
       return true;

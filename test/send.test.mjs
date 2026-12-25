@@ -43,6 +43,8 @@ function area() {
 let flows, google, popups, openPopups;
 /** What the tabs were told, and whether the browser is in front. */
 let told = [];
+/** The menu of the right mouse button, and the video that was under it. */
+let menu, chooseMenu, underMouse;
 let inFront = true;
 let tokens = 0;
 globalThis.chrome = {
@@ -52,14 +54,22 @@ globalThis.chrome = {
     onUpdated: event(),
     onRemoved: event(),
     update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
-    sendMessage: async (id, { type }) => void (type === "pause" && told.push([id, type])),
+    sendMessage: async (id, { type }) => {
+      if (type === "pause") told.push([id, type]);
+      if (type === "menuVideo") return underMouse;
+    },
   },
-  contextMenus: { create() {}, removeAll() {}, onClicked: event() },
+  contextMenus: {
+    removeAll: (done) => ((menu = null), done()),
+    create: (entry) => (menu = entry),
+    update: async (id, change) => (assert.equal(id, menu.id), Object.assign(menu, change)),
+    onClicked: { addListener: (f) => (chooseMenu = f) },
+  },
   windows: { getAll: async () => [{ focused: false }, { focused: inFront }] },
   scripting: { executeScript: async () => [] },
   storage: { session: area(), local: area() },
   i18n: { getMessage: (name) => name, getUILanguage: () => "en" },
-  runtime: { id: ID, getContexts: async () => openPopups, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
+  runtime: { id: ID, onInstalled: { addListener: (f) => f() }, getContexts: async () => openPopups, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
   identity: {
     getRedirectURL: () => HOME,
     async launchWebAuthFlow(details) {
@@ -617,4 +627,24 @@ test("both languages have every text that the extension uses", () => {
     if (!["needCode", "gone"].includes(error)) assert.ok(en[`error_${error}`], error);
   }
   assert.ok(en.error_other);
+});
+
+test("the menu of the right mouse button is grey until there is something to open", async () => {
+  const from = { id: ID, tab: TAB, frameId: 0 };
+  const say = (on) => new Promise((resolve) => onMessage({ type: "menuState", on }, from, resolve));
+  assert.equal(menu.enabled, false);
+  // The browser keeps videos apart from the page around them.
+  for (const some of ["link", "page", "frame", "image", "selection", "video"]) assert.ok(menu.contexts.includes(some), some);
+  await say(true);
+  assert.equal(menu.enabled, true);
+  await say(false);
+  assert.equal(menu.enabled, false);
+});
+
+test("the menu opens the video that was under the mouse", async () => {
+  told = [];
+  underMouse = { stream: { url: STREAM.url, kind: "hls" }, link: LINK };
+  chooseMenu({ frameId: 0 }, TAB);
+  for (let i = 0; i < 100 && !told.length; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(told[0], [7, "stream-player://open"]);
 });
