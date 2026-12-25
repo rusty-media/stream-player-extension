@@ -24,6 +24,7 @@ import {
   siteOf,
   sortStreams,
   subtitlePieces,
+  wholeFile,
   wholeSize,
   youtubePage,
 } from "../extension/links.js";
@@ -67,6 +68,22 @@ const facebook = (tag, more = "", asset = 7, bitrate = 1) => {
   const efg = encodeURIComponent(btoa(JSON.stringify({ vencode_tag: tag, xpv_asset_id: asset, duration_s: 74, video_id: 123, bitrate })));
   return `https://video.fsgn2-1.fna.fbcdn.net/o1/v/t2/f2/m69/AbC.mp4?_nc_cat=1&efg=${efg}&oh=00_x&oe=6${more}`;
 };
+
+test("takes the whole file of Facebook, also if the address does not tell what it is", () => {
+  const piece = "https://video.fsgn2-1.fna.fbcdn.net/o1/v/t2/f2/m69/AbC.mp4?_nc_cat=1&bytestart=0&byteend=300000&oh=00_x";
+  const whole = "https://video.fsgn2-1.fna.fbcdn.net/o1/v/t2/f2/m69/AbC.mp4?_nc_cat=1&oh=00_x";
+  assert.equal(wholeFile(piece), whole);
+  assert.equal(wholeFile(whole), whole);
+  assert.equal(wholeFile("https://a.fbcdn.net/x.mp4?bytestart=0&byteend=9"), "https://a.fbcdn.net/x.mp4");
+  // Elsewhere they may mean something else.
+  for (const url of ["https://a.example/x.mp4?bytestart=0", "https://evilfbcdn.net/x.mp4?bytestart=0", "blob:x", ""]) assert.equal(wholeFile(url), url);
+  // The size is only that of the piece.
+  assert.equal(kind(piece, "video/mp4", { size: 900 }), "file");
+  assert.equal(kind(whole, "video/mp4", { size: 900 }), null);
+  // What is no description must not stop the noting.
+  assert.equal(facebookFile(`${whole}&efg=${btoa("null")}`), null);
+  assert.equal(matchVideo({ src: piece, duration: 60 }, [{ url: whole, kind: "file" }])?.url, whole);
+});
 
 test("joins the pieces of Facebook videos", () => {
   const file = facebookFile(facebook("dash_vp9-basic-gen2_720p", "&bytestart=0&byteend=917"));

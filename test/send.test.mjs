@@ -45,11 +45,12 @@ let flows, google, popups, openPopups;
 let told = [];
 /** The menu of the right mouse button, and the video that was under it. */
 let menu, chooseMenu, underMouse;
+let received;
 let inFront = true;
 let tokens = 0;
 globalThis.chrome = {
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor() {}, openPopup: async () => void popups++ },
-  webRequest: { onBeforeRequest: event(), onHeadersReceived: event() },
+  webRequest: { onBeforeRequest: event(), onHeadersReceived: { addListener: (f) => (received = f) } },
   tabs: {
     onUpdated: event(),
     onRemoved: event(),
@@ -116,7 +117,7 @@ let files, requests, refuse, now, photo, photoType;
 const reply = (status, body, headers = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
 globalThis.fetch = async (address, { method = "GET", headers = {}, body } = {}) => {
   const url = new URL(address);
-  if (url.hostname === "cdn.example") return Object.defineProperty(url.pathname in cdn ? reply(200, cdn[url.pathname]) : reply(404, ""), "url", { value: address });
+  if (url.hostname === "cdn.example" || url.hostname.endsWith(".fbcdn.net")) return Object.defineProperty(url.pathname in cdn ? reply(200, cdn[url.pathname]) : reply(404, ""), "url", { value: address });
   if (url.hostname === "lh3.googleusercontent.com") {
     assert.equal(headers.Authorization, undefined);
     return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": photoType } });
@@ -153,6 +154,7 @@ const links = () => files.filter((f) => f.name.startsWith("link-"));
 const opened = async (f) => JSON.parse(new TextDecoder().decode(await open(key, SET, f.name, f.text)));
 
 await import("../extension/background.js");
+const { findVideos } = await import("../extension/find.js");
 const ask = (message, sender = POPUP) =>
   new Promise((resolve) => {
     if (onMessage(message, sender, resolve) !== true) resolve("refused");
@@ -647,4 +649,29 @@ test("the menu opens the video that was under the mouse", async () => {
   chooseMenu({ frameId: 0 }, TAB);
   for (let i = 0; i < 100 && !told.length; i++) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(told[0], [7, "stream-player://open"]);
+});
+
+test("a piece of a Facebook file is taken as the whole file, and one with only sound is no video", async () => {
+  const at = (name) => `https://video.x.fbcdn.net/v/${name}.mp4?_nc_cat=1`;
+  // Only what the server is asked for without the piece is long enough.
+  cdn = { "/v/film.mp4": `0000ftypisom moov vide soun${" ".repeat(400000)}`, "/v/sound.mp4": `0000ftypisom moov soun mp4a${" ".repeat(400000)}` };
+  const load = (name) =>
+    received({
+      tabId: 7,
+      frameId: 0,
+      url: `${at(name)}&bytestart=0&byteend=300`,
+      method: "GET",
+      type: "xmlhttprequest",
+      statusCode: 200,
+      timeStamp: Date.now(),
+      responseHeaders: [{ name: "content-type", value: "video/mp4" }, { name: "content-length", value: "301" }],
+    });
+  const found = async () => (await findVideos(TAB)).streams.map((s) => s.url);
+  load("sound");
+  await rest(20);
+  assert.deepEqual(await found(), []);
+  load("film");
+  await rest(20);
+  assert.deepEqual(await found(), [at("film")]);
+  cdn = {};
 });

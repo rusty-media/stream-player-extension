@@ -31,21 +31,31 @@ export function youtubePage(url) {
   return /^[\w-]{11}$/.test(id ?? "") ? `https://www.youtube.com/watch?v=${id}` : null;
 }
 
+/** Whether an address is on the servers for the files of Facebook. */
+export const onFacebookServer = (url) => /^https?:/.test(url ?? "") && new URL(url).hostname.endsWith(".fbcdn.net");
+
+/** The address of the whole file, when Facebook loads only a piece of it. All others stay as they are. */
+export function wholeFile(url) {
+  if (!onFacebookServer(url)) return url;
+  return url.replace(/([?&])(bytestart|byteend)=\d*(?=&|$)/g, "$1").replace(/&{2,}/g, "&").replace(/[?&]+$/, "").replace("?&", "?");
+}
+
 /** What Facebook says about a video file in its address, or null for other addresses.
  * Its player loads picture and sound apart and in pieces; without the last two parameters
  * the address is that of the whole file. */
 export function facebookFile(url) {
-  const { hostname, pathname, searchParams } = new URL(url);
-  if (!hostname.endsWith(".fbcdn.net") || !pathname.endsWith(".mp4")) return null;
+  const { pathname, searchParams } = new URL(url);
+  if (!onFacebookServer(url) || !pathname.endsWith(".mp4")) return null;
   let about;
   try {
     about = JSON.parse(atob(searchParams.get("efg").replace(/-/g, "+").replace(/_/g, "/")));
   } catch {
     return null;
   }
+  if (!about || typeof about !== "object") return null;
   const tag = String(about.vencode_tag ?? "");
   return {
-    url: url.replace(/([?&])(bytestart|byteend)=\d*(?=&|$)/g, "$1").replace(/&{2,}/g, "&").replace(/[?&]+$/, "").replace("?&", "?"),
+    url: wholeFile(url),
     asset: String(about.xpv_asset_id ?? about.video_id ?? pathname),
     part: tag.includes("progressive") ? "whole" : tag.includes("audio") ? "audio" : "video",
     height: Number(/_(\d+)p/.exec(tag)?.[1] ?? 0),
@@ -121,7 +131,8 @@ export function classify({ url, method = "GET", type, contentType = "", size = n
   if (PIECES.includes(ext)) return null;
   if (mime.startsWith("video/") || (FILES.includes(ext) && !/^(text|image)\//.test(mime))) {
     if (mime === "video/mp2t" || mime === "video/iso.segment") return null;
-    return size !== null && size < MIN_FILE ? null : "file";
+    // Of a piece, the size says nothing.
+    return size !== null && size < MIN_FILE && wholeFile(url) === url ? null : "file";
   }
   if (type === "xmlhttprequest" && /[/+]json$/.test(mime)) return "api";
   return null;
@@ -290,7 +301,8 @@ export function sortStreams(streams, method) {
 /** The stream that a `<video>` of a page plays, or null if that is not certain enough.
  * `video` has the address and seconds as the browser knows them, the number of the video
  * if the page names it, whether it is the main one of its page, and whether it made a sound. */
-export function matchVideo(video, streams) {
+export function matchVideo(seen, streams) {
+  const video = { ...seen, src: wholeFile(seen.src) };
   const usable = streams.filter((s) => s.kind !== "dash" && !s.info?.drm && !s.blocked);
   const same = usable.find((s) => s.url === video.src || (video.id && s.id === video.id));
   if (same) return video.sound && same.url !== video.src && !complete(same) ? null : same;
