@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light dark;
+  --muted: light-dark(#57606a, #9aa4b2);
+  --line: light-dark(#d9dee4, #343b46);
+  --accent: #c2410c;
+  --done: light-dark(#1a7f37, #4ac26b);
+}
+body { box-sizing: border-box; width: 400px; max-width: 100%; margin: 0; padding: 14px; font: 14px/1.45 system-ui, sans-serif; }
+header { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+h1 { flex: 1; margin: 0; font-size: 15px; }
+p { margin: 8px 0 0; color: var(--muted); }
+.row { padding: 10px 0; border-top: 1px solid var(--line); }
+.head { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.short { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.what { flex: 1; font-weight: 600; }
+.url { color: var(--muted); font-size: 12px; }
+.actions { display: flex; gap: 8px; margin-top: 8px; }
+.used { margin-top: 6px; color: var(--done); font-size: 12px; font-weight: 600; }
+.known { font-size: 12px; font-weight: 600; }
+button.all { margin-top: 4px; }
+.warn { font-size: 12px; overflow-wrap: anywhere; }
+.subs { color: var(--accent); font-size: 12px; }
+button { flex: none; min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: none; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+button.main { border-color: var(--accent); background: var(--accent); color: #fff; }
+button.done { border-color: var(--done); background: none; color: var(--done); }
+button:disabled { opacity: 0.6; cursor: default; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.off .what { color: var(--muted); font-weight: 400; }
+details { margin-top: 12px; }
+summary { cursor: pointer; }
+#status:empty { display: none; }

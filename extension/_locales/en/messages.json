@@ -1,0 +1,128 @@
+{
+  "name": {
+    "message": "Stream Player Link Finder"
+  },
+  "description": {
+    "message": "Finds the video links that a page plays, to copy them into Stream Player."
+  },
+  "title": {
+    "message": "Videos on this page"
+  },
+  "copy": {
+    "message": "Copy link"
+  },
+  "copied": {
+    "message": "✓ Copied"
+  },
+  "scan": {
+    "message": "Copy scan"
+  },
+  "checking": {
+    "message": "Checking the links…"
+  },
+  "paste": {
+    "message": "Open it in the app, or copy the link and paste it there. The subtitles come with it."
+  },
+  "none": {
+    "message": "No video yet. Start the video, then choose Scan again."
+  },
+  "file": {
+    "message": "Video file"
+  },
+  "allQualities": {
+    "message": "HLS, all qualities"
+  },
+  "upTo": {
+    "message": "up to $1p"
+  },
+  "live": {
+    "message": "live"
+  },
+  "drm": {
+    "message": "Encrypted (DRM), cannot be played in the app."
+  },
+  "noDash": {
+    "message": "DASH, not supported by the app."
+  },
+  "blocked": {
+    "message": "The site only answers its own page; this link will probably not play in the app."
+  },
+  "short": {
+    "message": "Very short, maybe an advertisement."
+  },
+  "apis": {
+    "message": "Data interfaces ($1)"
+  },
+  "noSound": {
+    "message": "Picture without sound; the site sends the sound as another file."
+  },
+  "onlySound": {
+    "message": "Sound without a picture."
+  },
+  "withSubtitles": {
+    "message": "With $1 subtitles: $2"
+  },
+  "subtitles": {
+    "message": "Subtitles ($1)"
+  },
+  "blockedSubtitle": {
+    "message": "The site only answers its own page, so this is not part of the link."
+  },
+  "youtube": {
+    "message": "YouTube video"
+  },
+  "sites": {
+    "message": "Remembered sites ($1)"
+  },
+  "times": {
+    "message": "copied $1 times"
+  },
+  "forget": {
+    "message": "Forget"
+  },
+  "forgetAll": {
+    "message": "Forget all"
+  },
+  "known": {
+    "message": "✓ Like the link you used on this site"
+  },
+  "copiedAt": {
+    "message": "✓ Copied at $1"
+  },
+  "openedAt": {
+    "message": "✓ Opened in the app at $1"
+  },
+  "open": {
+    "message": "Open in app"
+  },
+  "opening": {
+    "message": "Opening Stream Player… Allow it if the browser asks. If nothing happens, the app on this computer is too old: use Copy link."
+  },
+  "rescan": {
+    "message": "Scan again"
+  },
+  "copyShort": {
+    "message": "Copy"
+  },
+  "openedShort": {
+    "message": "✓ Sent to the app"
+  },
+  "skip": {
+    "message": "Wrong video: do not show the button here again"
+  },
+  "skippedNow": {
+    "message": "This video is skipped"
+  },
+  "undo": {
+    "message": "Undo"
+  },
+  "skipped": {
+    "message": "Skipped videos ($1)"
+  },
+  "showAgain": {
+    "message": "Show again"
+  },
+  "videos": {
+    "message": "$1 videos"
+  }
+}

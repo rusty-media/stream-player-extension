@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <h1 id="title"></h1>
+      <button id="rescan"></button>
+    </header>
+    <main id="streams"></main>
+    <p id="hint" hidden></p>
+    <details id="subtitles" hidden>
+      <summary></summary>
+      <div></div>
+    </details>
+    <details id="apis" hidden>
+      <summary></summary>
+      <div></div>
+    </details>
+    <details id="sites" hidden>
+      <summary></summary>
+      <div></div>
+    </details>
+    <details id="skipped" hidden>
+      <summary></summary>
+      <div></div>
+    </details>
+    <p id="status" role="status"></p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

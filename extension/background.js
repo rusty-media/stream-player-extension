@@ -1,0 +1,149 @@
+// Notes the videos and interfaces that a tab asks for. Everything stays in the
+// memory of the browser and goes away with the tab.
+
+import { classify, facebookFile, matchVideo, openLink, wholeSize, youtubePage } from "./links.js";
+import { describe, findVideos, forgetInspected, linkOf, markUsed, tabKey as key } from "./find.js";
+
+const MAX_STREAMS = 40;
+const MAX_APIS = 40;
+const MAX_SUBTITLES = 40;
+
+// One change after the other, or two requests at once would lose one.
+let queue = Promise.resolve();
+const enqueue = (work) => (queue = queue.then(work).catch(console.error));
+
+async function badge(tab, count) {
+  // The tab may be gone by now.
+  await chrome.action.setBadgeText({ tabId: tab, text: count ? String(count) : "" }).catch(() => {});
+}
+
+chrome.action.setBadgeBackgroundColor({ color: "#EA580C" });
+
+chrome.webRequest.onBeforeRequest.addListener(
+  ({ tabId }) => {
+    if (tabId < 0) return;
+    enqueue(async () => {
+      await chrome.storage.session.remove(key(tabId));
+      await badge(tabId, 0);
+    });
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
+);
+
+// The buttons on the page look again soon after something new was found.
+const waiting = new Map();
+function tell(tab) {
+  clearTimeout(waiting.get(tab));
+  const send = () => {
+    waiting.delete(tab);
+    chrome.tabs.sendMessage(tab, { type: "changed" }).catch(() => {});
+  };
+  waiting.set(tab, setTimeout(send, 500));
+}
+
+function note(tab, { url, kind, size, at, frame }) {
+  return enqueue(async () => {
+    const name = key(tab);
+    const seen = (await chrome.storage.session.get(name))[name] ?? { streams: [], apis: [], subtitles: [] };
+    const [list, max] = {
+      api: [seen.apis, MAX_APIS],
+      subtitle: [seen.subtitles, MAX_SUBTITLES],
+    }[kind] ?? [seen.streams, MAX_STREAMS];
+    const entry = { url, kind, size, at, frame, ...(kind === "part" ? facebookFile(url) : {}) };
+    const old = list.findIndex((s) => s.url === entry.url);
+    if (old >= 0) {
+      // Every piece of a video that plays comes by here: note only from time to time.
+      if (kind !== "part" || at - list[old].at < 2000) return;
+      list.splice(old, 1);
+    }
+    list.push(entry);
+    if (list.length > max) list.shift();
+    await chrome.storage.session.set({ [name]: seen });
+    const videos = new Set(seen.streams.map((s) => s.asset ?? s.url));
+    await badge(tab, videos.size);
+    if (old < 0 && kind !== "api") tell(tab);
+  });
+}
+
+chrome.webRequest.onHeadersReceived.addListener(
+  ({ tabId, frameId, url: address, method, type, statusCode, responseHeaders, timeStamp }) => {
+    if (tabId < 0 || statusCode < 200 || statusCode >= 300) return;
+    const headers = Object.fromEntries((responseHeaders ?? []).map((h) => [h.name.toLowerCase(), h.value ?? ""]));
+    const size = wholeSize(headers);
+    // A video from YouTube inside another page. The popup knows the page itself.
+    const embedded = type === "sub_frame" ? youtubePage(address) : null;
+    const url = embedded ?? address;
+    const kind = embedded ? "youtube" : classify({ url, method, type, contentType: headers["content-type"], size });
+    if (!kind) return;
+    note(tabId, { url, kind, size, at: timeStamp, frame: frameId });
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["xmlhttprequest", "media", "object", "other", "main_frame", "sub_frame"] },
+  ["responseHeaders"],
+);
+// YouTube changes the video without loading a new page.
+chrome.tabs.onUpdated.addListener((tab, { url }) => {
+  if (url && new URL(url).hostname.endsWith("youtube.com")) enqueue(() => badge(tab, youtubePage(url) ? 1 : 0));
+});
+
+chrome.tabs.onRemoved.addListener((tab) => enqueue(() => chrome.storage.session.remove(key(tab))));
+
+/** Runs in every frame of a page: what it has loaded so far. */
+function loadedLinks() {
+  const videos = [...document.querySelectorAll("video")].map((v) => [v.currentSrc, null]);
+  // Other servers do not tell the size: it is 0 then.
+  const loaded = performance.getEntriesByType("resource").map((e) => [e.name, e.encodedBodySize || null]);
+  return { page: location.href, links: [...videos, ...loaded] };
+}
+
+/** Finds the links again, also those from before the extension was there. */
+async function rescan(tab) {
+  forgetInspected();
+  const target = { tabId: tab, allFrames: true };
+  const frames = await chrome.scripting.executeScript({ target, func: loadedLinks }).catch(() => []);
+  for (const { frameId: frame, result } of frames) {
+    if (!result) continue;
+    const at = Date.now();
+    const embedded = frame ? youtubePage(result.page) : null;
+    if (embedded) await note(tab, { url: embedded, kind: "youtube", size: null, at, frame });
+    for (const [url, size] of new Map(result.links)) {
+      const kind = /^https?:/.test(url) ? classify({ url, size }) : null;
+      if (kind) await note(tab, { url, kind, size: null, at, frame });
+    }
+  }
+  await chrome.scripting.executeScript({ target, files: ["overlay.js"] }).catch(() => {});
+  tell(tab);
+}
+
+/** For each video of a frame the link that it plays, or null. */
+async function match(videos, { tab, frameId }) {
+  const { streams } = await findVideos(tab);
+  // A player in a frame of its own loads its videos itself.
+  const own = streams.filter((s) => s.frame === frameId);
+  return videos.map((video) => {
+    const youtube = video.youtube && { kind: "youtube", url: youtubePage(`https://youtu.be/${video.youtube}`) };
+    const stream = youtube || matchVideo(video, own) || matchVideo(video, streams);
+    if (!stream?.url) return null;
+    const { url, kind, asset } = stream;
+    return { url, kind, id: video.youtube || stream.id || asset, link: stream.link ?? linkOf(stream, tab.title), label: describe(stream) };
+  });
+}
+
+const answers = {
+  match: ({ videos }, sender) => match(videos, sender),
+  rescan: ({ tab }) => rescan(tab),
+  copied: ({ stream }, { tab }) => markUsed(tab, stream, "copy"),
+  async open({ stream, link }, { tab }) {
+    await chrome.tabs.update(tab.id, { url: openLink(link) });
+    await markUsed(tab, stream, "open");
+  },
+};
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  const work = answers[message.type];
+  if (!work) return false;
+  work(message, sender).then(reply, (e) => {
+    console.error(e);
+    reply(null);
+  });
+  return true;
+});

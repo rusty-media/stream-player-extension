@@ -1,0 +1,128 @@
+{
+  "name": {
+    "message": "Stream Player – Tìm link video"
+  },
+  "description": {
+    "message": "Tìm link video mà trang đang phát để dán vào Stream Player."
+  },
+  "title": {
+    "message": "Video trên trang này"
+  },
+  "copy": {
+    "message": "Copy link"
+  },
+  "copied": {
+    "message": "✓ Đã copy"
+  },
+  "scan": {
+    "message": "Copy lệnh quét"
+  },
+  "checking": {
+    "message": "Đang kiểm tra link…"
+  },
+  "paste": {
+    "message": "Mở thẳng trong app, hoặc copy link rồi dán vào Stream Player. Phụ đề đi kèm."
+  },
+  "none": {
+    "message": "Chưa thấy video. Hãy bấm phát rồi bấm Quét lại."
+  },
+  "file": {
+    "message": "File video"
+  },
+  "allQualities": {
+    "message": "HLS, đủ độ phân giải"
+  },
+  "upTo": {
+    "message": "tối đa $1p"
+  },
+  "live": {
+    "message": "trực tiếp"
+  },
+  "drm": {
+    "message": "Đã mã hóa (DRM), app không phát được."
+  },
+  "noDash": {
+    "message": "DASH, app chưa hỗ trợ."
+  },
+  "blocked": {
+    "message": "Trang chỉ trả lời chính nó, link này có thể không phát được trong app."
+  },
+  "short": {
+    "message": "Rất ngắn, có thể là quảng cáo."
+  },
+  "apis": {
+    "message": "API dữ liệu ($1)"
+  },
+  "noSound": {
+    "message": "Chỉ có hình, trang gửi tiếng bằng file khác."
+  },
+  "onlySound": {
+    "message": "Chỉ có tiếng, không có hình."
+  },
+  "withSubtitles": {
+    "message": "Kèm $1 phụ đề: $2"
+  },
+  "subtitles": {
+    "message": "Phụ đề ($1)"
+  },
+  "blockedSubtitle": {
+    "message": "Trang chỉ trả lời chính nó, nên phụ đề này không được gắn vào link."
+  },
+  "youtube": {
+    "message": "Video YouTube"
+  },
+  "sites": {
+    "message": "Trang đã nhớ ($1)"
+  },
+  "times": {
+    "message": "đã copy $1 lần"
+  },
+  "forget": {
+    "message": "Quên"
+  },
+  "forgetAll": {
+    "message": "Quên tất cả"
+  },
+  "known": {
+    "message": "✓ Giống link bạn đã dùng ở trang này"
+  },
+  "copiedAt": {
+    "message": "✓ Đã copy lúc $1"
+  },
+  "openedAt": {
+    "message": "✓ Đã mở trong app lúc $1"
+  },
+  "open": {
+    "message": "Mở trong app"
+  },
+  "opening": {
+    "message": "Đang mở Stream Player… Nếu trình duyệt hỏi, hãy cho phép. Không thấy gì thì app trên máy chưa phải bản mới: hãy dùng Copy link."
+  },
+  "rescan": {
+    "message": "Quét lại"
+  },
+  "copyShort": {
+    "message": "Copy"
+  },
+  "openedShort": {
+    "message": "✓ Đã gửi sang app"
+  },
+  "skip": {
+    "message": "Nhận diện sai: không hiện nút ở video này nữa"
+  },
+  "skippedNow": {
+    "message": "Đã bỏ qua video này"
+  },
+  "undo": {
+    "message": "Hoàn tác"
+  },
+  "skipped": {
+    "message": "Video đã bỏ qua ($1)"
+  },
+  "showAgain": {
+    "message": "Hiện lại"
+  },
+  "videos": {
+    "message": "$1 video"
+  }
+}

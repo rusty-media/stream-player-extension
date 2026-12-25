@@ -1,0 +1,291 @@
+// What a request is, and what a playlist says. No browser functions in here,
+// so that Node can test it.
+
+const FILES = ["mp4", "webm", "mkv", "m4v", "mov"];
+// Pieces of a stream that the playlist already covers.
+const PIECES = ["ts", "m4s", "aac", "m4a", "key", "init"];
+// What the app can read.
+const SUBTITLES = ["vtt", "webvtt", "srt", "ass", "ssa"];
+const SUBTITLE_TYPES = ["text/vtt", "application/x-subrip", "text/srt", "text/x-ssa", "text/x-ass"];
+const MAX_SUBTITLES = 30;
+const AD_HOSTS = ["doubleclick.net", "googlesyndication.com", "imasdk.googleapis.com", "2mdn.net", "adnxs.com"];
+// Pieces of YouTube videos. The app opens those by the address of the page.
+const YOUTUBE_PIECES = "googlevideo.com";
+export const MIN_FILE = 1024 * 1024;
+
+export function extension(url) {
+  const file = new URL(url).pathname.split("/").pop();
+  return file.includes(".") ? file.split(".").pop().toLowerCase() : "";
+}
+
+/** The page of the YouTube video that an address shows or embeds, or null. */
+export function youtubePage(url) {
+  if (!/^https?:/.test(url ?? "")) return null;
+  const { hostname, pathname, searchParams } = new URL(url);
+  const [, first, second] = pathname.split("/");
+  let id = null;
+  if (hostname === "youtu.be") id = first;
+  else if (/(^|\.)youtube(-nocookie)?\.com$/.test(hostname)) {
+    id = first === "watch" ? searchParams.get("v") : ["shorts", "live", "embed", "v"].includes(first) ? second : null;
+  }
+  return /^[\w-]{11}$/.test(id ?? "") ? `https://www.youtube.com/watch?v=${id}` : null;
+}
+
+/** What Facebook says about a video file in its address, or null for other addresses.
+ * Its player loads picture and sound apart and in pieces; without the last two parameters
+ * the address is that of the whole file. */
+export function facebookFile(url) {
+  const { hostname, pathname, searchParams } = new URL(url);
+  if (!hostname.endsWith(".fbcdn.net") || !pathname.endsWith(".mp4")) return null;
+  let about;
+  try {
+    about = JSON.parse(atob(searchParams.get("efg").replace(/-/g, "+").replace(/_/g, "/")));
+  } catch {
+    return null;
+  }
+  const tag = String(about.vencode_tag ?? "");
+  return {
+    url: url.replace(/([?&])(bytestart|byteend)=\d*(?=&|$)/g, "$1").replace(/&{2,}/g, "&").replace(/[?&]+$/, "").replace("?&", "?"),
+    asset: String(about.xpv_asset_id ?? about.video_id ?? pathname),
+    part: tag.includes("progressive") ? "whole" : tag.includes("audio") ? "audio" : "video",
+    height: Number(/_(\d+)p/.exec(tag)?.[1] ?? 0),
+    id: String(about.video_id ?? ""),
+    bitrate: Number(about.bitrate) || 0,
+    // Easier to decode than VP9 and AV1.
+    fast: /h264|avc/.test(tag),
+    seconds: Number(about.duration_s) || null,
+  };
+}
+
+/** One entry for each Facebook video, with the best picture up to 1080p and its sound. */
+export function joinParts(parts) {
+  const videos = new Map();
+  for (const p of parts) videos.set(p.asset, [...(videos.get(p.asset) ?? []), p]);
+  // Newer videos do not name a height, only how good each picture is.
+  const height = (p) => (p.height <= 1080 ? p.height : -p.height);
+  const better = (a, b) => height(b) - height(a) || b.fast - a.fast || b.bitrate - a.bitrate;
+  return [...videos.values()].flatMap((all) => {
+    const whole = all.find((p) => p.part === "whole");
+    const picture = whole ?? all.filter((p) => p.part === "video").sort(better)[0];
+    if (!picture) return [];
+    const audio = whole ? null : all.find((p) => p.part === "audio")?.url;
+    const id = all.find((p) => p.id)?.id ?? "";
+    const frame = all.find((p) => p.frame !== undefined)?.frame;
+    return [{ ...picture, id, frame, kind: "file", audio, at: Math.max(...all.map((p) => p.at)) }];
+  });
+}
+
+/** The number of the video that a Facebook page shows, or null for pages with several. */
+export function facebookVideo(url) {
+  if (!isFacebook(url)) return null;
+  const { pathname, searchParams } = new URL(url);
+  return /\/(?:reel|videos)\/(?:[^/]+\/)?(\d+)/.exec(pathname)?.[1] ?? searchParams.get("v");
+}
+
+export function isFacebook(url) {
+  return /(^|\.)facebook\.com$/.test(/^https?:/.test(url ?? "") ? new URL(url).hostname : "");
+}
+
+/** Runs inside a Facebook page: the whole files that its data names. */
+export function readFacebookPage() {
+  const found = [];
+  const walk = (o) => {
+    if (!o || typeof o !== "object") return;
+    const url = o.browser_native_hd_url || o.browser_native_sd_url;
+    if (typeof url === "string") found.push({ id: String(o.id ?? ""), url, hd: Boolean(o.browser_native_hd_url) });
+    Object.values(o).forEach(walk);
+  };
+  for (const script of document.querySelectorAll('script[type="application/json"]')) {
+    if (!script.textContent.includes("browser_native_")) continue;
+    try {
+      walk(JSON.parse(script.textContent));
+    } catch {
+      // Not what it says it is.
+    }
+  }
+  return found;
+}
+
+/** Returns "hls", "dash", "file", "subtitle", "api" "part" or null. `size` is the whole size, if known. */
+export function classify({ url, method = "GET", type, contentType = "", size = null }) {
+  if (method !== "GET" || !/^https?:/.test(url)) return null;
+  const { hostname } = new URL(url);
+  if (hostname.endsWith(YOUTUBE_PIECES)) return null;
+  if (facebookFile(url)) return "part";
+  if (AD_HOSTS.some((h) => hostname === h || hostname.endsWith("." + h))) return null;
+  const mime = contentType.split(";")[0].trim().toLowerCase();
+  const ext = extension(url);
+  if (mime.includes("mpegurl") || ext === "m3u8") return "hls";
+  if (mime === "application/dash+xml" || ext === "mpd") return "dash";
+  if (SUBTITLE_TYPES.includes(mime) || (SUBTITLES.includes(ext) && mime !== "text/html")) return "subtitle";
+  if (PIECES.includes(ext)) return null;
+  if (mime.startsWith("video/") || (FILES.includes(ext) && !/^(text|image)\//.test(mime))) {
+    if (mime === "video/mp2t" || mime === "video/iso.segment") return null;
+    return size !== null && size < MIN_FILE ? null : "file";
+  }
+  if (type === "xmlhttprequest" && /[/+]json$/.test(mime)) return "api";
+  return null;
+}
+
+/** The size of the whole file, also when only a part of it was sent. */
+export function wholeSize(headers) {
+  const range = /\/(\d+)\s*$/.exec(headers["content-range"] ?? "");
+  const size = range ? range[1] : headers["content-range"] ? null : headers["content-length"];
+  return size ? Number(size) : null;
+}
+
+/** Reads what matters from an HLS playlist, or returns null if it is none. */
+export function readPlaylist(text) {
+  if (!text.trimStart().startsWith("#EXTM3U")) return null;
+  const drm = /METHOD=SAMPLE-AES|com\.widevine|edef8ba9|com\.microsoft\.playready|com\.apple\.streamingkeydelivery/i.test(text);
+  const heights = [...text.matchAll(/RESOLUTION=\d+x(\d+)/gi)].map((m) => Number(m[1]));
+  if (/#EXT-X-STREAM-INF/.test(text)) return { master: true, drm, height: Math.max(0, ...heights) || null };
+  const seconds = [...text.matchAll(/#EXTINF:([\d.]+)/g)].reduce((sum, m) => sum + Number(m[1]), 0);
+  return { master: false, drm, seconds, live: !/#EXT-X-ENDLIST/.test(text) };
+}
+
+/** The subtitles that a master playlist offers. */
+export function playlistSubtitles(text, base) {
+  const found = [];
+  for (const [, list] of text.matchAll(/^#EXT-X-MEDIA:(.*)$/gm)) {
+    const a = Object.fromEntries(
+      [...list.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(([, name, value]) => [name, value.replaceAll('"', "").trim()]),
+    );
+    // Forced ones only translate signs and foreign words.
+    if (a.TYPE !== "SUBTITLES" || !a.URI || a.FORCED === "YES") continue;
+    const url = new URL(a.URI, base).href;
+    if (!found.some((s) => s.url === url)) found.push({ url, lang: a.LANGUAGE ?? "", label: a.NAME ?? "" });
+  }
+  return found;
+}
+
+/** The playlists of the single qualities in a master playlist. */
+export function playlistVariants(text, base) {
+  return [...text.matchAll(/^#EXT-X-STREAM-INF:.*\r?\n(?:#.*\r?\n)*([^#\r\n].*)$/gm)].map((m) => new URL(m[1].trim(), base).href);
+}
+
+/** The pieces of a playlist that contains only subtitles, or null for others. */
+export function subtitlePieces(text, base) {
+  if (/#EXT-X-STREAM-INF/.test(text)) return null;
+  const lines = text.split("\n").map((l) => l.trim());
+  const urls = lines.filter((l) => l && !l.startsWith("#")).map((l) => new URL(l, base).href);
+  return urls.length && urls.every((u) => SUBTITLES.includes(extension(u))) ? urls : null;
+}
+
+/** Whether this is the start of subtitles. Lists of preview pictures are WebVTT, too. */
+export function isSubtitle(text) {
+  if (/#xywh=|-->[^\n]*\r?\n[^\n]*\.(jpe?g|png|webp)\b/i.test(text)) return false;
+  return text.includes("-->") || /^(\[Script Info\]|Dialogue:)/im.test(text);
+}
+
+const LANGUAGES = {
+  vi: "vi", vie: "vi", vietnamese: "vi", en: "en", eng: "en", english: "en",
+  zh: "zh", chi: "zh", zho: "zh", chs: "zh-Hans", cht: "zh-Hant", chinese: "zh",
+  ja: "ja", jpn: "ja", japanese: "ja", ko: "ko", kor: "ko", korean: "ko", th: "th", tha: "th",
+  id: "id", ind: "id", fr: "fr", fre: "fr", fra: "fr", de: "de", ger: "de", deu: "de",
+  es: "es", spa: "es", pt: "pt", por: "pt", ru: "ru", rus: "ru",
+};
+
+/** The language that an address names, as in `film.vi.srt`, `en-US.vtt` or `?lang=vi`. */
+export function guessLanguage(url) {
+  const { pathname, searchParams } = new URL(url);
+  const known = (word) => LANGUAGES[word.toLowerCase()] ?? "";
+  const asked = searchParams.get("lang") ?? searchParams.get("language") ?? "";
+  const words = pathname.split("/").pop().replace(/\.[^.]*$/, "").split(/[._-]/);
+  // The last word, or the one before a region.
+  const region = /^[A-Z]{2}$/.test(words.at(-1)) && words.length > 1 ? known(words.at(-2)) : "";
+  return known(asked.split(/[-_]/)[0]) || region || known(words.at(-1));
+}
+
+/** The link for the app. What comes after `#` is never sent to a server, and
+ * other players ignore it. `WebLink` in `src/source.rs` reads it. */
+export function appLink(url, title, subtitles, audio) {
+  const part = (name, value) => (value ? `&${name}=${encodeURIComponent(value)}` : "");
+  const tracks = subtitles.slice(0, MAX_SUBTITLES);
+  const notes = part("title", title?.trim()) + part("audio", audio) + tracks.map((s) => part("sub", s.url) + part("lang", s.lang) + part("label", s.label)).join("");
+  return notes ? `${url.split("#")[0]}#stream-player${notes}` : url;
+}
+
+/** Opens the app with a link; `APP_SCHEME` in `src/source.rs`. */
+export const openLink = (link) => `stream-player://open?url=${encodeURIComponent(link)}`;
+
+/** Reads from the start of an MP4 file whether it is encrypted and which tracks
+ * it has. Null if it is another format or says too little. */
+export function readFileStart(bytes) {
+  const text = new TextDecoder("latin1").decode(bytes);
+  if (text.slice(4, 8) !== "ftyp" || !text.includes("moov")) return null;
+  const has = (...names) => names.some((n) => text.includes(n));
+  return { drm: has("encv", "enca", "pssh"), video: has("vide"), audio: has("soun") };
+}
+
+/** The site that a page belongs to, or null for pages of the browser. */
+export function siteOf(url) {
+  return /^https?:/.test(url ?? "") ? new URL(url).hostname.replace(/^www\./, "") : null;
+}
+
+/** How a link was found, to know a similar one again. Numbers and codes change with
+ * every video, and neither they nor the whole address are kept. */
+export function methodOf({ kind, url, info }) {
+  const { hostname, pathname } = new URL(url);
+  const [, stem, ending] = /^(.*?)(\.\w{1,5})?$/.exec(pathname.split("/").pop());
+  const file = stem.replace(/[a-z0-9]{16,}|[0-9a-f-]{8,}|\d+/gi, "*").slice(0, 60) + (ending ?? "");
+  return { kind: kind === "hls" && info?.master ? "hls-all" : kind, host: hostname, file };
+}
+
+/** Whether the link is of the kind that was copied on this site the last time: 0 to 3. */
+export function likeness(stream, method) {
+  if (!method) return 0;
+  const own = methodOf(stream);
+  if (own.kind !== method.kind) return 0;
+  return 1 + (own.host === method.host) + (own.file === method.file);
+}
+
+/** The best link first: whole playlists, then long ones, then files by size. What was
+ * used on this site before (`method`) comes first if it can be played. */
+export function sortStreams(streams, method) {
+  const rank = (s) => {
+    const own = quality(s);
+    const like = likeness(s, method);
+    return own >= 2 && like ? own + 2 + like : own;
+  };
+  const quality = (s) => {
+    if (s.kind === "youtube" || s.current) return 5;
+    if (s.kind === "dash" || s.info?.drm || s.blocked) return 0;
+    if (s.kind === "file") return s.info && !(s.info.video && s.info.audio) ? 1 : 2;
+    if (s.info?.master) return 4;
+    // Shorter than a minute and not live: mostly an advertisement.
+    return s.info && !s.info.live && s.info.seconds < 60 ? 1 : 3;
+  };
+  const length = (s) => s.info?.seconds ?? s.size ?? 0;
+  // Of the videos in a feed, the one that was played last.
+  const newest = (a, b) => (a.asset && b.asset ? b.at - a.at : 0);
+  return [...streams].sort((a, b) => rank(b) - rank(a) || newest(a, b) || length(b) - length(a) || a.at - b.at);
+}
+
+/** The stream that a `<video>` of a page plays, or null if that is not certain enough.
+ * `video` has the address and seconds as the browser knows them, the number of the video
+ * if the page names it, and whether it is the main one of its page. */
+export function matchVideo(video, streams) {
+  const usable = streams.filter((s) => s.kind !== "dash" && !s.info?.drm && !s.blocked);
+  const same = usable.find((s) => s.url === video.src || (video.id && s.id === video.id));
+  if (same) return same;
+  // The page says which video this is, and it is none of these.
+  if (video.id && usable.some((s) => s.id)) return null;
+  if (/^https?:/.test(video.src ?? "") && classify({ url: video.src }) === "file") {
+    return { kind: "file", url: video.src, at: 0 };
+  }
+  const live = video.duration === "live";
+  const seconds = typeof video.duration === "number" ? video.duration : null;
+  const length = (s) => s.info?.seconds || s.seconds || null;
+  const known = usable.filter((s) => (live ? s.info?.live : seconds && length(s) && !s.info?.live));
+  const near = known.filter((s) => live || Math.abs(length(s) - seconds) <= Math.max(2, seconds * 0.01));
+  if (near.length) return near[0];
+  // Nothing else to go by: only the main video, and only links that say nothing against it.
+  if (!video.main) return null;
+  return usable.find((s) => !known.includes(s) && s.kind !== "youtube" && !(live && length(s)) && !(seconds && s.info?.live)) ?? null;
+}
+
+/** A command for a shell; quotes in the address must not end the text. */
+export function scanCommand(url) {
+  return `cargo run --release --example platform-scan -- '${url.replaceAll("'", "'\\''")}'`;
+}
