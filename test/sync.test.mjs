@@ -104,6 +104,13 @@ test("leaves out files that are not of a device, or not readable", () => {
   assert.equal(devices([file("a", 5), file("a", 1)], 100 * DAY).length, 1);
 });
 
+test("of files with the same name and kind only the newest is offered, also if the older one was chosen last", () => {
+  const mac = (id, kind = "macos") => ({ id, name: "MacBook", kind });
+  const files = [file("old", 2 * DAY, mac("old")), file("new", DAY, mac("new")), file("win", 3 * DAY, mac("win", "windows"))];
+  assert.deepEqual(devices(files, 100 * DAY).map((d) => d.id), ["new", "win"]);
+  assert.deepEqual(devices(files, 100 * DAY, "old").map((d) => d.id), ["new", "win"]);
+});
+
 test("makes a file for a link", async () => {
   const link = "https://example.com/v.m3u8#stream-player&title=Đà Nẵng";
   const { name, body } = await linkFile(key, "5e7a", "0a1b", link);

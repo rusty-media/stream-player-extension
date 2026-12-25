@@ -108,12 +108,17 @@ function deviceOf({ name, plain }) {
 
 export const isDevice = ({ name, modified }, now) => name.startsWith(DEVICE) && now - modified <= UNUSED;
 
-/** `files` have `name`, `modified` and the opened `plain`; `last` is the device chosen last, which comes first. */
+/** `files` have `name`, `modified` and the opened `plain`; `last` is the device chosen last, which comes first.
+ *  Signing out of the app leaves its file, and signing in again makes a new id: of files with the same name and
+ *  kind only the newest counts, as a link to the old id would never arrive. */
 export function devices(files, now, last) {
-  const found = new Map();
+  const [found, seen] = [new Map(), new Set()];
   for (const file of files.filter((f) => isDevice(f, now)).sort((a, b) => b.modified - a.modified)) {
     const device = deviceOf(file);
-    if (device && !found.has(device.id)) found.set(device.id, device);
+    if (!device) continue;
+    const computer = JSON.stringify([device.name, device.kind]);
+    if (!found.has(device.id) && !seen.has(computer)) found.set(device.id, device);
+    seen.add(computer);
   }
   return [...found.values()].sort((a, b) => (b.id === last) - (a.id === last));
 }
