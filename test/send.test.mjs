@@ -1,0 +1,434 @@
+// node --test test/send.test.mjs
+// Signing in and sending, with a pretended browser and a pretended Drive. The encryption is the real one.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import test, { beforeEach } from "node:test";
+import { dataKey, open, readCode, seal } from "../extension/sync.js";
+
+const vectors = JSON.parse(readFileSync(new URL("sync-vectors.json", import.meta.url), "utf8"));
+const ID = "gdlloojbnjnlkmdmggbadhnlgfdognpf";
+const HOME = `https://${ID}.chromiumapp.org/`;
+const SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+const POPUP = { id: ID, url: `chrome-extension://${ID}/popup.html` };
+const TAB = { id: 7, url: "https://site.example/watch", title: "Film", incognito: false };
+const STREAM = { url: "https://cdn.example/v.m3u8", kind: "hls", info: { master: true } };
+const LINK = `${STREAM.url}#stream-player&title=Film`;
+const CODE = vectors.code_text;
+const SET = "5e7a";
+const MINUTE = 60000;
+const DAY = 24 * 60 * MINUTE;
+
+// ---- the pretended browser ----
+
+const event = () => ({ addListener() {} });
+let onMessage;
+function area() {
+  const data = new Map();
+  return {
+    data,
+    async get(names) {
+      const wanted = names === null ? [...data.keys()] : [names].flat();
+      return structuredClone(Object.fromEntries(wanted.filter((k) => data.has(k)).map((k) => [k, data.get(k)])));
+    },
+    async set(values) {
+      for (const [k, v] of Object.entries(values)) data.set(k, structuredClone(v));
+    },
+    async remove(names) {
+      for (const k of [names].flat()) data.delete(k);
+    },
+  };
+}
+
+/** Each window or silent try of Google, and what it answers. */
+let flows, google;
+let tokens = 0;
+globalThis.chrome = {
+  action: { setBadgeText: async () => {}, setBadgeBackgroundColor() {} },
+  webRequest: { onBeforeRequest: event(), onHeadersReceived: event() },
+  tabs: { onUpdated: event(), onRemoved: event(), sendMessage: async () => {} },
+  scripting: { executeScript: async () => [] },
+  storage: { session: area(), local: area() },
+  i18n: { getMessage: (name) => name, getUILanguage: () => "en" },
+  runtime: { id: ID, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
+  identity: {
+    getRedirectURL: () => HOME,
+    async launchWebAuthFlow(details) {
+      const ask = new URL(details.url).searchParams;
+      flows.push({ interactive: details.interactive, ask });
+      return HOME + "#" + new URLSearchParams(await google(ask, details.interactive));
+    },
+  },
+};
+const yes = (ask) => ({ state: ask.get("state"), access_token: `token-${++tokens}`, expires_in: 3600, scope: `openid ${SCOPE}` });
+
+/** Only what the extension uses of IndexedDB. */
+const kept = new Map();
+const later = (request, result) => {
+  queueMicrotask(() => {
+    request.result = result;
+    request.onsuccess?.();
+  });
+  return request;
+};
+const store = {
+  getAll: () => later({}, [...kept.values()]),
+  getAllKeys: () => later({}, [...kept.keys()]),
+  get: (k) => later({}, kept.get(k)),
+  put: (v, k) => later({}, void kept.set(k, v)),
+  clear: () => later({}, void kept.clear()),
+};
+globalThis.indexedDB = {
+  open: () =>
+    later({}, {
+      close() {},
+      transaction() {
+        const work = { objectStore: () => store };
+        setTimeout(() => work.oncomplete?.(), 0);
+        return work;
+      },
+    }),
+};
+
+// ---- the pretended Drive ----
+
+let files, requests, refuse, now;
+const reply = (status, body, headers = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
+globalThis.fetch = async (address, { method = "GET", headers = {}, body } = {}) => {
+  const url = new URL(address);
+  requests.push({ method, url, headers, body });
+  assert.equal(url.origin, "https://www.googleapis.com");
+  const refused = refuse?.({ method, url, token: headers.Authorization });
+  if (refused) return refused;
+  if (url.pathname === "/drive/v3/about") return reply(200, { user: { emailAddress: "me@example.com" } });
+  if (method === "POST") {
+    const [about, data] = body.split(/\r\n--[^\r]*\r\n/).map((part) => part.split("\r\n\r\n")[1]);
+    const { name, parents } = JSON.parse(about);
+    assert.deepEqual(parents, ["appDataFolder"]);
+    files.push({ id: `f${files.length}`, name, text: data.split("\r\n--")[0], created: now, modified: now });
+    return reply(200, { id: "new" });
+  }
+  if (url.pathname === "/drive/v3/files") {
+    assert.equal(url.searchParams.get("spaces"), "appDataFolder");
+    const iso = (at) => new Date(at).toISOString();
+    const list = files.map((f) => ({ id: f.id, name: f.name, createdTime: iso(f.created), modifiedTime: iso(f.modified) }));
+    return reply(200, { files: list }, { date: new Date(now).toUTCString() });
+  }
+  const file = files.find((f) => url.pathname === `/drive/v3/files/${f.id}`);
+  return file ? reply(200, file.text) : reply(404, { error: { errors: [{ reason: "notFound" }] } });
+};
+
+const key = await dataKey(readCode(CODE));
+const add = async (name, content, { by = key, set = SET, age = 0 } = {}) => {
+  const text = await seal(by, set, name, new TextEncoder().encode(content));
+  files.push({ id: `f${files.length}`, name, text, created: now - age, modified: now - age });
+};
+const device = (id, name, more) => add(`device-${id}`, JSON.stringify({ device: { id, name, kind: "macos" }, book: {} }), more);
+const links = () => files.filter((f) => f.name.startsWith("link-"));
+const opened = async (f) => JSON.parse(new TextDecoder().decode(await open(key, SET, f.name, f.text)));
+
+await import("../extension/background.js");
+const ask = (message, sender = POPUP) =>
+  new Promise((resolve) => {
+    if (onMessage(message, sender, resolve) !== true) resolve("refused");
+  });
+const send = (more) => ask({ type: "sendLink", link: LINK, stream: STREAM, tab: TAB, ...more });
+
+const errors = [];
+for (const how of ["error", "log", "warn", "info", "debug"]) console[how] = (...a) => errors.push(a);
+
+beforeEach(async () => {
+  chrome.storage.session.data.clear();
+  chrome.storage.local.data.clear();
+  kept.clear();
+  [files, requests, flows, refuse, google, now] = [[], [], [], null, yes, Date.now()];
+  errors.length = 0;
+  await add("set", "stream-player", { age: DAY });
+  await device("0a1b", "MacBook");
+});
+
+/** Signed in, with the code. */
+async function ready() {
+  await send();
+  await ask({ type: "sendCode", code: CODE });
+  requests.length = flows.length = 0;
+  files = files.filter((f) => !f.name.startsWith("link-"));
+}
+
+// ---- tests ----
+
+test("asks nobody before the user sends something", async () => {
+  const state = await ask({ type: "sendState" });
+  assert.equal(state.ready, false);
+  assert.deepEqual(state.devices, []);
+  assert.equal(requests.length + flows.length, 0);
+});
+
+test("the first time: the window of Google, then the code, then the link goes", async () => {
+  let state = await send();
+  assert.equal(state.ask, "code");
+  assert.equal(state.account, "me@example.com");
+  assert.equal(links().length, 0);
+  assert.deepEqual(flows.map((f) => f.interactive), [true]);
+  assert.equal(flows[0].ask.get("scope"), SCOPE);
+  assert.equal(flows[0].ask.get("redirect_uri"), HOME);
+  assert.equal(flows[0].ask.get("prompt"), "select_account");
+
+  state = await ask({ type: "sendCode", code: CODE.toLowerCase() });
+  assert.equal(state.ask, null);
+  assert.equal(state.ready, true);
+  assert.equal(state.to.name, "MacBook");
+  assert.equal(state.result.to, "MacBook");
+  assert.equal(links().length, 1);
+  assert.deepEqual(await opened(links()[0]), { to: "0a1b", link: LINK });
+  assert.equal(chrome.storage.session.data.get("used")[0].to, "MacBook");
+});
+
+test("nothing readable goes to Drive, and nothing secret stays or is logged", async () => {
+  await send();
+  await ask({ type: "sendCode", code: CODE });
+  const sent = requests.map((r) => `${r.url} ${r.body ?? ""}`).join("\n");
+  for (const secret of ["cdn.example", "Film", CODE, "token-"]) assert.ok(!sent.includes(secret), secret);
+  // "Remembered sites" has the name of the server, as for "Open in app".
+  const local = [...chrome.storage.local.data].filter(([name]) => !name.startsWith("site:"));
+  const disk = JSON.stringify([...local, ...kept]);
+  for (const secret of ["token-", CODE, vectors.code_hex, "cdn.example"]) assert.ok(!disk.includes(secret), secret);
+  assert.equal(kept.get("key").key.extractable, false);
+  const memory = JSON.stringify([...chrome.storage.session.data]);
+  assert.ok(memory.includes("token-") && !memory.includes(CODE));
+  assert.deepEqual(errors, []);
+});
+
+test("sends at once when all is known", async () => {
+  await ready();
+  const state = await send({ to: "0a1b" });
+  assert.equal(state.result.to, "MacBook");
+  assert.equal(links().length, 1);
+  assert.equal(flows.length, 0);
+});
+
+test("a wrong code is told, and asked for again", async () => {
+  await send();
+  let state = await ask({ type: "sendCode", code: CODE.replace("4", "5") });
+  assert.deepEqual([state.result.error, state.ask], ["badCode", "code"]);
+  state = await ask({ type: "sendCode", code: "0".repeat(28) });
+  assert.deepEqual([state.result.error, state.ask], ["wrongCode", "code"]);
+  assert.equal(kept.has("key"), false);
+  assert.equal(links().length, 0);
+});
+
+test("sync is not on in this account: says so and does not ask for a code", async () => {
+  files = [];
+  const state = await send();
+  assert.deepEqual([state.result.error, state.ask, state.account], ["noSet", null, "me@example.com"]);
+});
+
+test("the oldest set counts, and a new set asks for its code", async () => {
+  await ready();
+  await add("set", "stream-player", { by: await dataKey(new Uint8Array(16)), set: "ffff" });
+  assert.equal((await send()).result.to, "MacBook");
+  files.shift();
+  const state = await send();
+  assert.equal(state.ask, "code");
+  assert.equal(links().length, 1);
+});
+
+test("a newer format asks for an update", async () => {
+  files[0].text = '{"v":2}';
+  assert.equal((await send()).result.error, "newer");
+});
+
+test("with several devices the user chooses, and the choice is kept", async () => {
+  await device("2c3d", "Windows PC", { age: DAY });
+  await device("4e5f", "Old PC", { age: 31 * DAY });
+  await send();
+  let state = await ask({ type: "sendCode", code: CODE });
+  assert.equal(state.ask, "device");
+  assert.deepEqual(state.devices.map((d) => d.name), ["MacBook", "Windows PC"]);
+  assert.equal(links().length, 0);
+  state = await ask({ type: "sendLink", to: "2c3d" });
+  assert.deepEqual([state.ask, state.result.to, state.to.id], [null, "Windows PC", "2c3d"]);
+  assert.deepEqual(await opened(links()[0]), { to: "2c3d", link: LINK });
+  state = await send();
+  assert.equal(state.result.to, "Windows PC");
+});
+
+test("does not send to a device that is gone", async () => {
+  await ready();
+  files = files.filter((f) => f.name === "set");
+  const state = await send({ to: "0a1b" });
+  assert.equal(state.result.error, "noDevices");
+  await device("2c3d", "Windows PC");
+  assert.equal((await send({ to: "0a1b" })).result.error, "deviceGone");
+  assert.equal(links().length, 0);
+});
+
+test("a file that was deleted meanwhile does not stop it", async () => {
+  await device("2c3d", "Windows PC");
+  await ready();
+  refuse = ({ url }) => (url.pathname.endsWith("/f2") ? reply(404, "") : null);
+  assert.equal((await send({ to: "0a1b" })).result.to, "MacBook");
+});
+
+test("the answer of Google must belong to this sign-in, with the right scope", async () => {
+  google = (ask) => ({ ...yes(ask), state: "other" });
+  assert.equal((await send()).result.error, "answer");
+  google = (ask) => ({ ...yes(ask), scope: "openid" });
+  assert.equal((await send()).result.error, "noScope");
+  google = (ask) => ({ state: ask.get("state"), error: "access_denied" });
+  assert.equal((await send()).result.error, "denied");
+  google = () => Promise.reject(new Error("The user did not approve access."));
+  assert.equal((await send()).result.error, "closed");
+  google = () => Promise.reject(new Error("Authorization page could not be loaded."));
+  assert.equal((await send()).result.error, "offline");
+  assert.equal(requests.length, 0);
+  assert.equal(chrome.storage.session.data.has("token"), false);
+});
+
+test("an old token is renewed without a window first, for the same account", async () => {
+  await ready();
+  const { value } = chrome.storage.session.data.get("token");
+  chrome.storage.session.data.set("token", { value, expires: Date.now() - 1 });
+  assert.equal((await send()).result.to, "MacBook");
+  assert.deepEqual(flows.map((f) => [f.interactive, f.ask.get("prompt"), f.ask.get("login_hint")]), [[false, "none", "me@example.com"]]);
+
+  chrome.storage.session.data.delete("token");
+  google = (ask, interactive) => (interactive ? yes(ask) : { state: ask.get("state"), error: "interaction_required" });
+  assert.equal((await send()).result.to, "MacBook");
+  assert.deepEqual(flows.slice(1).map((f) => f.interactive), [false, true]);
+});
+
+test("401 signs in once more and then gives up", async () => {
+  await ready();
+  const old = `Bearer ${chrome.storage.session.data.get("token").value}`;
+  refuse = ({ token }) => (token === old ? reply(401, "") : null);
+  assert.equal((await send()).result.to, "MacBook");
+  assert.equal(flows.length, 1);
+
+  flows.length = requests.length = 0;
+  refuse = () => reply(401, "");
+  assert.equal((await send()).result.error, "signedOut");
+  assert.equal(requests.length, 2);
+  assert.equal(chrome.storage.session.data.has("token"), false);
+});
+
+test("errors of Drive have their own texts", async () => {
+  await ready();
+  const no = (status, reason) => () => reply(status, { error: { errors: [{ reason }] } });
+  for (const [answer, error] of [
+    [no(403, "storageQuotaExceeded"), "full"],
+    [no(403, "userRateLimitExceeded"), "rate"],
+    [no(429, ""), "rate"],
+    [no(503, ""), "offline"],
+    [no(400, "x"), "other"],
+    [() => reply(403, "<html>"), "other"],
+    [() => { throw new TypeError("Failed to fetch"); }, "offline"],
+  ]) {
+    refuse = (r) => (r.method === "POST" ? answer() : null);
+    assert.equal((await send()).result.error, error);
+  }
+  refuse = null;
+  assert.equal((await send({ link: "https://e.example/" + "x".repeat(70000) })).result.error, "tooLarge");
+  assert.equal(links().length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("does one thing at a time: a second click does not send twice", async () => {
+  await ready();
+  const states = await Promise.all([send(), send()]);
+  assert.equal(links().length, 1);
+  assert.deepEqual(states.map((s) => s.busy), [false, true]);
+});
+
+test("looking for new devices never opens a window", async () => {
+  await ready();
+  await device("2c3d", "Windows PC");
+  let state = await ask({ type: "sendState", fresh: true });
+  assert.equal(state.devices.length, 2);
+  chrome.storage.session.data.delete("token");
+  google = () => Promise.reject(new Error("no"));
+  state = await ask({ type: "sendState", fresh: true });
+  assert.deepEqual([state.devices.length, state.result.error], [2, undefined]);
+  assert.deepEqual(flows.map((f) => f.interactive), [false]);
+});
+
+test("a click while it looks for devices is not lost", async () => {
+  await ready();
+  const [, sent] = await Promise.all([ask({ type: "sendState", fresh: true }), send({ to: "0a1b" })]);
+  assert.equal(sent.result?.to, "MacBook");
+  assert.equal(links().length, 1);
+  // What became of the last link stays, too.
+  assert.equal((await ask({ type: "sendState", fresh: true })).result.to, "MacBook");
+});
+
+test("the button to sign in finds the devices without sending", async () => {
+  await ready();
+  chrome.storage.session.data.delete("token");
+  await device("2c3d", "Windows PC");
+  const state = await ask({ type: "sendSignIn" });
+  assert.deepEqual([state.devices.length, state.result, links().length], [2, null, 0]);
+});
+
+test("signing out forgets all, and the next time Google asks for the account", async () => {
+  await ready();
+  const state = await ask({ type: "sendForget" });
+  assert.deepEqual([state.ready, state.account, state.devices, state.to], [false, null, [], null]);
+  assert.equal(kept.size, 0);
+  for (const name of ["token", "sendWaiting", "sendResult"]) assert.ok(!chrome.storage.session.data.get(name), name);
+  assert.equal(requests.length, 0);
+  await send();
+  assert.deepEqual(flows.map((f) => [f.interactive, f.ask.get("prompt")]), [[true, "select_account"]]);
+});
+
+test("a link that waited too long for the code is not sent any more", async () => {
+  await send();
+  const waiting = chrome.storage.session.data.get("sendWaiting");
+  chrome.storage.session.data.set("sendWaiting", { ...waiting, at: Date.now() - 11 * MINUTE });
+  assert.equal((await ask({ type: "sendState" })).ask, null);
+  await ask({ type: "sendCode", code: CODE });
+  assert.equal(links().length, 0);
+});
+
+test("only the popup may ask", async () => {
+  await ready();
+  const url = POPUP.url;
+  for (const sender of [
+    { id: ID, url, tab: TAB },
+    { id: ID, url: TAB.url, tab: TAB },
+    { id: ID, url: TAB.url },
+    { id: "other", url },
+    { id: ID, url: `${url}.evil/` },
+    { id: ID },
+  ]) {
+    for (const type of ["sendState", "sendSignIn", "sendCode", "sendLink", "sendForget"]) {
+      assert.equal(await ask({ type, link: LINK, stream: STREAM, tab: TAB, code: CODE }, sender), "refused");
+    }
+  }
+  assert.equal(requests.length + links().length, 0);
+  assert.equal((await ask({ type: "sendState" }, { id: ID, url: `${url}#scanned` })).ready, true);
+});
+
+test("the manifest has the ID that Google knows, and no secret is in the extension", async () => {
+  const folder = new URL("../extension/", import.meta.url);
+  const manifest = JSON.parse(readFileSync(new URL("manifest.json", folder), "utf8"));
+  const hash = await crypto.subtle.digest("SHA-256", Buffer.from(manifest.key, "base64"));
+  const id = Buffer.from(hash).toString("hex").slice(0, 32).replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
+  assert.equal(id, ID);
+  assert.ok(manifest.permissions.includes("identity"));
+  for (const name of readdirSync(folder).filter((n) => /\.(js|json|html)$/.test(n))) {
+    assert.doesNotMatch(readFileSync(new URL(name, folder), "utf8"), /GOCSPX|client_secret/, name);
+  }
+});
+
+test("both languages have every text that the extension uses", () => {
+  const folder = new URL("../extension/", import.meta.url);
+  const texts = (lang) => JSON.parse(readFileSync(new URL(`_locales/${lang}/messages.json`, folder), "utf8"));
+  const [en, vi] = [texts("en"), texts("vi")];
+  assert.deepEqual(Object.keys(vi).sort(), Object.keys(en).sort());
+  for (const name of Object.keys(en)) assert.deepEqual(vi[name].message.match(/\$\d/g)?.sort(), en[name].message.match(/\$\d/g)?.sort(), name);
+  const code = readdirSync(folder).filter((n) => n.endsWith(".js")).map((n) => readFileSync(new URL(n, folder), "utf8")).join("\n");
+  for (const [, name] of code.matchAll(/\bt\("(\w+)"/g)) assert.ok(en[name], name);
+  for (const [, error] of code.matchAll(/new SendError\("(\w+)"\)/g)) {
+    if (!["needCode", "gone"].includes(error)) assert.ok(en[`error_${error}`], error);
+  }
+  assert.ok(en.error_other);
+});

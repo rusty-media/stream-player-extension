@@ -44,9 +44,110 @@ async function use(stream, how, line) {
   await showSites();
 }
 
-function showUsed(line, { how, at }) {
+function showUsed(line, { how, at, to }) {
   line.querySelector(".used")?.remove();
-  line.append(node("div", "used", t(how === "open" ? "openedAt" : "copiedAt", time(at))));
+  const text = how === "send" ? t("sentAt", to, time(at)) : t(how === "open" ? "openedAt" : "copiedAt", time(at));
+  line.append(node("div", "used", text));
+}
+
+// ---- sending to a device ----
+
+// The background does all of it, as this popup closes when the window of Google opens. Here is only what it says.
+let sending = null;
+/** For each link that can be sent: its line, its two buttons and the devices to choose from. */
+const senders = [];
+
+async function ask(type, more) {
+  showSending({ ...sending, busy: true });
+  showSending(await chrome.runtime.sendMessage({ type, ...more }).catch(() => null));
+}
+
+function deviceButtons(pick) {
+  return sending.devices.map((device) => {
+    const button = node("button", device.id === sending.to?.id ? "chosen" : "", (device.id === sending.to?.id ? "✓ " : "") + device.name);
+    button.title = device.name;
+    button.disabled = sending.busy;
+    button.addEventListener("click", () => pick(device.id));
+    return button;
+  });
+}
+
+function sendButtons(stream, line) {
+  const group = node("div", "sendTo");
+  const [main, more, list] = [node("button"), node("button", "more", "▾"), node("div", "devices")];
+  const { id, url, title, incognito } = tab;
+  const send = (to) => {
+    sender.open = false;
+    return ask("sendLink", { link: stream.link, stream, tab: { id, url, title, incognito }, to });
+  };
+  const sender = { stream, line, main, more, list, send, open: false };
+  main.addEventListener("click", () => send(sending?.to?.id));
+  more.title = t("otherDevice");
+  more.setAttribute("aria-label", t("otherDevice"));
+  more.addEventListener("click", async () => {
+    sender.open = !sender.open;
+    showSending(sending);
+    if (sender.open) showSending((await chrome.runtime.sendMessage({ type: "sendState", fresh: true })) ?? sending);
+  });
+  group.append(main, more);
+  senders.push(sender);
+  return { group, list };
+}
+
+/** Shows what the background said last; null if it did not answer. */
+async function showSending(state) {
+  sending = state ?? { ready: false, account: null, devices: [], to: null, ask: null, busy: false, result: { error: "other" } };
+  const { ready, account, devices, to, busy, result } = sending;
+  for (const { main, more, list, send, open } of senders) {
+    main.textContent = to ? t("sendTo", to.name) : t("send");
+    main.title = main.textContent;
+    main.disabled = more.disabled = busy;
+    more.hidden = !ready || !devices.length;
+    more.setAttribute("aria-expanded", String(open));
+    const again = node("button", "", t("lookAgain"));
+    again.disabled = busy;
+    again.addEventListener("click", () => ask("sendSignIn"));
+    list.replaceChildren(...(open ? [...deviceButtons(send), again] : []));
+  }
+
+  const waiting = busy ? null : sending.ask;
+  const text = $("sendText");
+  text.className = !busy && result?.to ? "good" : "";
+  if (busy) text.textContent = t("sendBusy");
+  else if (result?.error) text.textContent = t(`error_${result.error}`);
+  else if (waiting === "device") text.textContent = t("chooseDevice");
+  else text.textContent = result?.to ? t("sent", result.to) : "";
+  $("codeForm").hidden = waiting !== "code";
+  $("waitingFor").replaceChildren(...(waiting === "device" ? deviceButtons((id) => ask("sendLink", { to: id })) : []));
+  $("send").hidden = !text.textContent && !waiting;
+
+  $("account").hidden = account === null && !ready;
+  $("account").querySelector("span").textContent = $("account").querySelector("span").title = t("account", account || "Google");
+  $("account").querySelector("button").disabled = busy;
+
+  if (!result?.to) return;
+  const used = await usedLinks();
+  for (const { stream, line } of senders) {
+    const entry = used.find((u) => u.url === stream.url);
+    if (entry) showUsed(line, entry);
+  }
+  await showSites();
+}
+
+async function prepareSending() {
+  $("codeForm").querySelector("label").textContent = t("enterCode");
+  $("codeForm").querySelector("button").textContent = t("codeDone");
+  $("codeForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if ($("code").value.trim()) ask("sendCode", { code: $("code").value });
+  });
+  $("account").querySelector("button").textContent = t("signOut");
+  $("account").querySelector("button").addEventListener("click", () => ask("sendForget"));
+  // This may be a popup that was opened again while the link was on its way.
+  chrome.storage.session.onChanged.addListener(async (changes) => {
+    if (changes.sendResult) showSending(await chrome.runtime.sendMessage({ type: "sendState" }));
+  });
+  await showSending(await chrome.runtime.sendMessage({ type: "sendState" }).catch(() => null));
 }
 
 async function showSites() {
@@ -131,6 +232,8 @@ async function rescan() {
 }
 $("rescan").addEventListener("click", rescan);
 
+// First of all, as looking at the links takes a moment.
+await prepareSending();
 $("status").textContent = t("checking");
 const { streams: found, subtitles, apis, known } = await findVideos(tab);
 const used = await usedLinks();
@@ -151,14 +254,17 @@ for (const s of streams) {
     const open = openButton(s.link, () => use(s, "open", line));
     open.classList.toggle("main", first);
     const actions = node("div", "actions");
-    actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)));
-    line.append(actions);
+    const { group, list } = sendButtons(s, line);
+    actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)), group);
+    line.append(actions, list);
     const before = used.find((u) => u.url === s.url);
     if (before) showUsed(line, before);
     first = false;
   } else line.classList.add("off");
   $("streams").append(line);
 }
+
+await showSending(sending);
 
 if (subtitles.length) {
   $("subtitles").hidden = false;
@@ -175,7 +281,8 @@ $("hint").textContent = t(streams.length ? "paste" : "none");
 if (!streams.length) {
   // The video may start while this is open.
   chrome.storage.session.onChanged.addListener((changes) => {
-    if (changes[tabKey(tab.id)]?.newValue?.streams.length) location.reload();
+    // Not while the code is being typed.
+    if (changes[tabKey(tab.id)]?.newValue?.streams.length && !$("code").value) location.reload();
   });
   // The page may be older than the extension.
   if (location.hash !== "#scanned" && siteOf(tab.url)) rescan();

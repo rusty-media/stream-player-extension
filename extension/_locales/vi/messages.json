@@ -124,5 +124,92 @@
   },
   "videos": {
     "message": "$1 video"
+  },
+  "send": {
+    "message": "Gửi tới thiết bị"
+  },
+  "sendTo": {
+    "message": "Gửi tới $1"
+  },
+  "otherDevice": {
+    "message": "Chọn thiết bị khác"
+  },
+  "lookAgain": {
+    "message": "Tìm lại"
+  },
+  "sendBusy": {
+    "message": "Chờ một chút… Nếu có cửa sổ Google đang mở, hãy đăng nhập ở đó."
+  },
+  "sent": {
+    "message": "✓ Đã gửi tới $1. Link sẽ mở ở đó sau vài giây, hoặc khi Stream Player được mở."
+  },
+  "sentAt": {
+    "message": "✓ Đã gửi tới $1 lúc $2"
+  },
+  "chooseDevice": {
+    "message": "Gửi tới thiết bị nào?"
+  },
+  "enterCode": {
+    "message": "Nhập mã đồng bộ. App hiện mã ở Settings, Account, Show sync code. Mỗi trình duyệt chỉ hỏi một lần."
+  },
+  "codeDone": {
+    "message": "Tiếp tục"
+  },
+  "account": {
+    "message": "Đã đăng nhập: $1"
+  },
+  "signOut": {
+    "message": "Đăng xuất"
+  },
+  "error_other": {
+    "message": "Chưa làm được. Hãy thử lại."
+  },
+  "error_offline": {
+    "message": "Không kết nối được tới Google. Hãy thử lại sau ít phút."
+  },
+  "error_closed": {
+    "message": "Cửa sổ Google đã đóng trước khi đăng nhập xong."
+  },
+  "error_denied": {
+    "message": "Bạn chưa cho phép truy cập nên không gửi được."
+  },
+  "error_answer": {
+    "message": "Câu trả lời của Google không khớp với lần đăng nhập này. Hãy thử lại."
+  },
+  "error_noScope": {
+    "message": "Chưa cho phép dùng thư mục của app. Hãy gửi lại và đánh dấu ô đó trong cửa sổ Google."
+  },
+  "error_signedOut": {
+    "message": "Google không còn chấp nhận lần đăng nhập này. Hãy gửi lại để đăng nhập."
+  },
+  "error_noSet": {
+    "message": "Tài khoản Google này chưa bật đồng bộ. Hãy bật trong app trước: Settings, Account. Nếu app đã bật, hãy đăng xuất ở dưới rồi chọn tài khoản kia."
+  },
+  "error_noDevices": {
+    "message": "Không có thiết bị nào đồng bộ trong 30 ngày qua. Hãy mở Stream Player trên thiết bị đó rồi thử lại."
+  },
+  "error_deviceGone": {
+    "message": "Thiết bị này không còn nữa. Hãy chọn thiết bị khác."
+  },
+  "error_badCode": {
+    "message": "Mã bị gõ sai ở đâu đó."
+  },
+  "error_wrongCode": {
+    "message": "Đây không phải mã của dữ liệu đồng bộ trong tài khoản Google này."
+  },
+  "error_newer": {
+    "message": "App đang dùng định dạng mới hơn. Hãy cập nhật tiện ích này."
+  },
+  "error_damaged": {
+    "message": "Không đọc được dữ liệu đồng bộ trong Drive."
+  },
+  "error_full": {
+    "message": "Bộ nhớ Google đã đầy nên không gửi được."
+  },
+  "error_rate": {
+    "message": "Gửi quá nhiều yêu cầu tới Google. Hãy thử lại sau một phút."
+  },
+  "error_tooLarge": {
+    "message": "Link kèm phụ đề quá dài nên không gửi được. Hãy dùng Copy link."
   }
 }

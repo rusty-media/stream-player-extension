@@ -54,9 +54,9 @@ const MAX_USED = 200;
 
 export const usedLinks = async () => (await chrome.storage.session.get(USED))[USED] ?? [];
 
-/** `how` is "open" or "copy". */
-export async function markUsed(tab, stream, how) {
-  const entry = { url: stream.url, how, at: Date.now() };
+/** `how` is "open", "copy" or "send"; `to` is the name of the device then. */
+export async function markUsed(tab, stream, how, to) {
+  const entry = { url: stream.url, how, at: Date.now(), ...(to && { to }) };
   const list = (await usedLinks()).filter((u) => u.url !== stream.url);
   await chrome.storage.session.set({ [USED]: [...list, entry].slice(-MAX_USED) });
   await remember(tab, stream);

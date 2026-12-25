@@ -3,6 +3,7 @@
 
 import { classify, facebookFile, matchVideo, openLink, wholeSize, youtubePage } from "./links.js";
 import { describe, findVideos, forgetInspected, linkOf, markUsed, tabKey as key } from "./find.js";
+import { answers as sending, fromPopup } from "./send.js";
 
 const MAX_STREAMS = 40;
 const MAX_APIS = 40;
@@ -139,6 +140,12 @@ const answers = {
 };
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (Object.hasOwn(sending, message.type)) {
+    if (!fromPopup(sender)) return false;
+    // Not into the log: the error may tell something about the link.
+    sending[message.type](message).then(reply, () => reply(null));
+    return true;
+  }
   const work = answers[message.type];
   if (!work) return false;
   work(message, sender).then(reply, (e) => {
