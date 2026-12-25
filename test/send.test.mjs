@@ -46,6 +46,8 @@ let told = [];
 /** The menu of the right mouse button, and the video that was under it. */
 let menu, chooseMenu, underMouse;
 let received;
+/** The scripts that were put into tabs, from the start on. */
+const injected = [];
 let inFront = true;
 let tokens = 0;
 globalThis.chrome = {
@@ -54,6 +56,7 @@ globalThis.chrome = {
   tabs: {
     onUpdated: event(),
     onRemoved: event(),
+    query: async () => [{ id: 7 }, { id: 8, discarded: true }],
     update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
     sendMessage: async (id, { type }) => {
       if (type === "pause") told.push([id, type]);
@@ -67,7 +70,12 @@ globalThis.chrome = {
     onClicked: { addListener: (f) => (chooseMenu = f) },
   },
   windows: { getAll: async () => [{ focused: false }, { focused: inFront }] },
-  scripting: { executeScript: async () => [] },
+  scripting: {
+    executeScript: async ({ target, files }) => {
+      if (files) injected.push([target.tabId, files]);
+      return [];
+    },
+  },
   storage: { session: area(), local: area() },
   i18n: { getMessage: (name) => name, getUILanguage: () => "en" },
   runtime: { id: ID, onInstalled: { addListener: (f) => f() }, getContexts: async () => openPopups, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
@@ -674,4 +682,9 @@ test("a piece of a Facebook file is taken as the whole file, and one with only s
   await rest(20);
   assert.deepEqual(await found(), [at("film")]);
   cdn = {};
+});
+
+test("pages that are open already get the scripts when the extension is installed or updated", () => {
+  assert.deepEqual(injected.slice(0, 1), [[7, ["overlay.js", "menu.js"]]]);
+  assert.ok(!injected.some(([id]) => id === 8));
 });

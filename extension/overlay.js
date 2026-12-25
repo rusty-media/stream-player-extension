@@ -50,8 +50,36 @@
   function youtubeId(video) {
     if (!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)) return null;
     const id = (url) => /(?:[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})/.exec(url)?.[1] ?? null;
+    if (video.localName === "a") return id(video.href);
     if (video.closest("#movie_player, #shorts-player")) return id(location.href);
     return id(video.closest("ytd-video-preview, ytd-rich-item-renderer")?.querySelector('a[href*="/watch?v="], a[href*="/shorts/"]')?.href ?? "");
+  }
+
+  /** The picture of a video under the mouse, in the lists of YouTube: a link to it. It gets a button like a video. */
+  let picture = null;
+  const PREVIEW = "ytd-video-preview";
+
+  function findPicture(e) {
+    if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;
+    // The button itself, and its menu, which may be longer than the picture.
+    if (e.target.localName === TAG || boxes.get(picture)?.close) return;
+    const link = e.composedPath().find((n) => n.localName === "a" && /\/watch\?|\/shorts\//.test(n.href) && big(n) && !n.closest(PREVIEW));
+    if (link ? link === picture : !picture) return;
+    if (!link && picture.isConnected) {
+      // The moving preview comes in front of it.
+      const { left, right, top, bottom } = size(picture);
+      if (e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom) return;
+    }
+    picture = link ?? null;
+    soon();
+  }
+
+  /** Everything that may get a button. */
+  function candidates() {
+    const videos = [...document.querySelectorAll("video")].filter(big);
+    if (!picture?.isConnected || !big(picture)) return videos;
+    // Not a second one for its preview.
+    return [...videos.filter((v) => !v.closest(PREVIEW) || youtubeId(v) !== youtubeId(picture)), picture];
   }
 
   /** The number that Facebook writes on an element around the video. */
@@ -60,7 +88,7 @@
   function about(video, main) {
     const { duration } = video;
     return {
-      src: video.currentSrc,
+      src: video.currentSrc ?? "",
       duration: duration === Infinity ? "live" : duration > 0 ? duration : null,
       youtube: youtubeId(video),
       id: facebookId(video),
@@ -213,7 +241,8 @@
 
   /** Whether a dialog or a bar that stays in place is in front of the video there. */
   function covered(video, x, y) {
-    let e = document.elementsFromPoint(x, y).find((found) => found.localName !== TAG);
+    const own = (found) => found.localName === TAG || (video === picture && found.closest(PREVIEW));
+    let e = document.elementsFromPoint(x, y).find((found) => !own(found));
     for (; e && !e.contains(video); e = e.parentElement) {
       if (e.matches("dialog, [role=dialog], [popover]") || /fixed|sticky/.test(getComputedStyle(e).position)) return true;
     }
@@ -232,7 +261,7 @@
       const x = Math.max(left, 0) + 8;
       const y = Math.max(top, 0) + below();
       host.toggleAttribute("away", !seen || Boolean(document.fullscreenElement) || covered(video, x + 40, y + 15));
-      host.toggleAttribute("rest", !close && !video.paused && Date.now() - moved > REST);
+      host.toggleAttribute("rest", !close && video.paused === false && Date.now() - moved > REST);
       host.style.transform = `translate(${x}px, ${y}px)`;
     }
   }
@@ -269,10 +298,10 @@
     }
     looking = true;
     last = state();
-    const videos = [...document.querySelectorAll("video")].filter(big);
+    const videos = candidates();
     const area = (v) => size(v).width * size(v).height;
     const largest = Math.max(...videos.map(area));
-    const main = videos.filter((v) => area(v) === largest);
+    const main = videos.filter((v) => area(v) === largest && v !== picture);
     const found = videos.length ? await ask({ type: "match", videos: videos.map((v) => about(v, main.length === 1 && main[0] === v)) }) : [];
     for (const video of [...boxes.keys()]) if (!videos.includes(video)) remove(video);
     videos.forEach((video, i) => {
@@ -339,6 +368,7 @@
     removeEventListener("scroll", arrange, true);
     removeEventListener("resize", arrange);
     removeEventListener("pointermove", pointer, true);
+    removeEventListener("pointerover", findPicture, true);
     removeEventListener("pointerdown", elsewhere, true);
     removeEventListener("keydown", escape, true);
     [...boxes.keys()].forEach(remove);
@@ -350,6 +380,7 @@
   addEventListener("scroll", arrange, { capture: true, passive: true });
   addEventListener("resize", arrange);
   addEventListener("pointermove", pointer, { capture: true, passive: true });
+  addEventListener("pointerover", findPicture, { capture: true, passive: true });
   addEventListener("pointerdown", elsewhere, true);
   addEventListener("keydown", escape, true);
   document.addEventListener("fullscreenchange", arrange);

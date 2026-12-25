@@ -31,7 +31,7 @@ server and which other players ignore. **Subtitles** has their own links.
 platform pack from it, to browse the site inside the app. The command needs the source code of the app.
 
 For YouTube, also when it is part of another page, the link is that of the video page. The app finds the video and its
-captions from there.
+captions from there. In its lists, the picture of a video gets the same button while the mouse is on it.
 
 **On the page:** each video whose link is known has its own button with **Open in app** and **Copy**. It hides while the
 video plays and the pointer rests. **⋮** opens a menu to send this video to a device
@@ -48,7 +48,7 @@ it again, also for videos from before the extension was installed.
 
 ## Right-click
 
-Right-click a video that has a button of the extension, a magnet link, a torrent file or a download button, and choose **Open in Stream Player**.
+Right-click a video that has a button of the extension, a link to a YouTube video, a magnet link, a torrent file or a download button, and choose **Open in Stream Player**.
 It is grey where nothing was found. For buttons and download links that only tell where they go when they are clicked, it can be chosen, and
 says so if it was nothing. A normal click stays as it is: your usual download program gets the torrent.
 

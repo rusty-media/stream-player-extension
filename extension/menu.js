@@ -33,6 +33,14 @@
     return [...new Set(found)].slice(0, MAX_LINKS);
   }
 
+  /** A link to a video of YouTube, on any page. */
+  function youtube() {
+    const link = path.find((n) => n.localName === "a" && n.href)?.href ?? "";
+    const id = /^https?:\/\/(?:(?:www|m|music)\.youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(link)?.[1];
+    const url = id && `https://www.youtube.com/watch?v=${id}`;
+    return url ? { stream: { url, kind: "youtube" }, link: url } : null;
+  }
+
   const isTorrent = (link) => new RegExp(LINK.source, "i").test(link);
 
   /** Whether it could be a torrent. Many links and buttons only tell where they go when they are clicked. */
@@ -50,7 +58,7 @@
     path = e.composedPath().filter((n) => n instanceof Element);
     // A link to a torrent may be on top of a video.
     const torrent = links().some(isTorrent);
-    video = torrent ? null : (globalThis.streamPlayerVideoAt?.(e.clientX, e.clientY) ?? null);
+    video = torrent ? null : youtube() ?? (globalThis.streamPlayerVideoAt?.(e.clientX, e.clientY) ?? null);
     return torrent || Boolean(video) || maybe();
   }
 

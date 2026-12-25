@@ -122,6 +122,15 @@ function loadedLinks() {
   return { page: location.href, links: [...videos, ...loaded] };
 }
 
+const addScripts = (tab) =>
+  chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, files: ["overlay.js", "menu.js"] }).catch(() => {});
+
+// Pages that are open already have no scripts, or those of the version before, which stop.
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+  for (const { id, discarded } of tabs) if (!discarded) addScripts(id);
+});
+
 /** Finds the links again, also those from before the extension was there. */
 async function rescan(tab) {
   forgetInspected();
@@ -137,7 +146,7 @@ async function rescan(tab) {
       if (kind) await note(tab, { url, kind, size: null, at, frame });
     }
   }
-  await chrome.scripting.executeScript({ target, files: ["overlay.js", "menu.js"] }).catch(() => {});
+  await addScripts(tab);
   tell(tab);
 }
 
