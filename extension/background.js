@@ -10,6 +10,10 @@ const MAX_STREAMS = 40;
 const MAX_APIS = 40;
 const MAX_SUBTITLES = 40;
 
+/** What the buttons of a tab were given. On Facebook, the videos of a tab push each other out of its notes while the person scrolls. */
+const shownKey = (tab) => `shown-${tab}`;
+const MAX_SHOWN = 60;
+
 // One change after the other, or two requests at once would lose one.
 let queue = Promise.resolve();
 const enqueue = (work) => (queue = queue.then(work).catch(console.error));
@@ -25,7 +29,7 @@ chrome.webRequest.onBeforeRequest.addListener(
   ({ tabId }) => {
     if (tabId < 0) return;
     enqueue(async () => {
-      await chrome.storage.session.remove(key(tabId));
+      await chrome.storage.session.remove([key(tabId), shownKey(tabId)]);
       await badge(tabId, 0);
     });
   },
@@ -108,7 +112,7 @@ chrome.tabs.onUpdated.addListener((tab, { url }) => {
 
 chrome.tabs.onRemoved.addListener((tab) => {
   forgetPage(tab);
-  enqueue(() => chrome.storage.session.remove(key(tab)));
+  enqueue(() => chrome.storage.session.remove([key(tab), shownKey(tab)]));
 });
 
 /** "Open in Stream Player" in the menu of the right mouse button. Grey until `menu.js` finds something under the mouse. */
@@ -177,13 +181,24 @@ async function match(videos, { tab, frameId }) {
   const { streams } = await findVideos(tab);
   // A player in a frame of its own loads its videos itself.
   const own = streams.filter((s) => s.frame === frameId);
-  return videos.map((video) => {
+  const found = videos.map((video) => {
     const youtube = video.youtube && { kind: "youtube", url: youtubePage(`https://youtu.be/${video.youtube}`) };
     const stream = youtube || matchVideo(video, own) || matchVideo(video, streams);
     if (!stream?.url) return null;
     const { url, kind, asset } = stream;
     return { url, kind, id: video.youtube || stream.id || asset, link: stream.link ?? linkOf(stream, tab.title), label: describe(stream) };
   });
+  await enqueue(() => keepShown(tab.id, found.filter((v) => v && v.kind !== "youtube")));
+  return found;
+}
+
+async function keepShown(tab, videos) {
+  if (!videos.length) return;
+  const name = shownKey(tab);
+  const old = (await chrome.storage.session.get(name))[name] ?? [];
+  const now = videos.map(({ url, kind, link }) => ({ url, kind, link }));
+  const all = [...old.filter((v) => !now.some((n) => n.url === v.url)), ...now].slice(-MAX_SHOWN);
+  if (JSON.stringify(all) !== JSON.stringify(old)) await chrome.storage.session.set({ [name]: all });
 }
 
 /** How long the person may take to allow that the browser opens the app. */
@@ -226,6 +241,11 @@ function videoAt(url) {
   return classify({ url }) === "file" ? { url: wholeFile(url), kind: "file" } : null;
 }
 
+async function shown(tab, url) {
+  const name = shownKey(tab);
+  return (await chrome.storage.session.get(name))[name]?.find((v) => v.url === url);
+}
+
 /** For the menu on a video. A page never gets more than the names of the devices, and only an address of a video is sent. */
 const videoMenu = {
   async videoDevices() {
@@ -236,10 +256,12 @@ const videoMenu = {
   },
   async videoSend({ url, to, later }, { tab }) {
     const { streams } = await findVideos(tab);
-    const stream = streams.find((s) => s.url === url) ?? videoAt(url);
+    const given = await shown(tab.id, url);
+    const stream = streams.find((s) => s.url === url) ?? given ?? videoAt(url);
     if (!stream) return null;
     const { id, url: page, title, incognito } = tab;
-    const link = stream.link ?? linkOf(stream, title);
+    // The same as the button opens: of a video of Facebook the sound may not be noted any more.
+    const link = given?.link ?? stream.link ?? linkOf(stream, title);
     const state = await sending.sendLink({ link, stream, tab: { id, url: page, title, incognito }, to, later });
     const popup = needsPopup(state);
     return { to: (!popup && state.result?.to) || null, later: Boolean(!popup && state.result?.later), popup };

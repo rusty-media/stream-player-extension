@@ -753,3 +753,37 @@ test("scanning again puts the scripts into the main page and frames with a video
   assert.deepEqual(injected, [0, 2, 3].map((id) => [9, [id], SCRIPTS]));
   frames = [];
 });
+
+test("a video of Facebook is still sent from its menu after many others went by", async () => {
+  await ready();
+  const part = (video, tag) => {
+    const efg = encodeURIComponent(btoa(JSON.stringify({ vencode_tag: tag, xpv_asset_id: video, video_id: video, duration_s: 74 })));
+    return `https://video.x.fbcdn.net/v/${video}${tag}.mp4?_nc_cat=1&efg=${efg}`;
+  };
+  const tab = { ...TAB, id: 21, url: "https://www.facebook.com/" };
+  const load = (video) => {
+    for (const tag of ["dash_heaac_audio", "dash_h264_1080p", "dash_h264_720p", "dash_h264_360p"]) {
+      received({ tabId: 21, frameId: 0, url: part(video, tag), method: "GET", type: "xmlhttprequest", statusCode: 200, timeStamp: Date.now(), responseHeaders: [{ name: "content-type", value: "video/mp4" }] });
+    }
+  };
+  const sender = { id: ID, url: tab.url, frameId: 0, tab };
+  load(1);
+  await rest(20);
+  const [button] = await ask({ type: "match", videos: [{ src: "blob:x", duration: 74, id: "1", main: true, sound: true }] }, sender);
+  assert.equal(button.url, part(1, "dash_h264_1080p"));
+  // Its sound is the first that is pushed out.
+  for (let video = 2; video < 11; video++) load(video);
+  received({ tabId: 21, frameId: 0, url: part(11, "dash_heaac_audio"), method: "GET", type: "xmlhttprequest", statusCode: 200, timeStamp: Date.now(), responseHeaders: [] });
+  await rest(20);
+  assert.equal((await ask({ type: "videoSend", url: button.url, later: true }, sender))?.later, true);
+  assert.equal((await opened(listed()[0])).link, button.link);
+  for (let video = 11; video < 16; video++) load(video);
+  await rest(20);
+  // Only what this tab was given, and never the link of the message.
+  assert.equal(await ask({ type: "videoSend", url: part(99, "dash_h264_720p"), to: "0a1b" }, sender), null);
+  assert.equal(await ask({ type: "videoSend", url: button.url, to: "0a1b" }, { ...sender, tab: { ...tab, id: 22 } }), null);
+  assert.equal((await ask({ type: "videoSend", url: button.url, to: "0a1b", link: "https://evil.example/" }, sender))?.to, "MacBook");
+  const [sent] = links();
+  assert.equal((await opened(sent)).link, button.link);
+  assert.match(button.link, /&audio=/);
+});
