@@ -688,3 +688,28 @@ test("pages that are open already get the scripts when the extension is installe
   assert.deepEqual(injected.slice(0, 1), [[7, ["overlay.js", "menu.js"]]]);
   assert.ok(!injected.some(([id]) => id === 8));
 });
+
+test("a page that loads picture and sound as two long files gets one link with both", async () => {
+  const at = (name) => `https://cdn.example/${name}.m4s?sig=1`;
+  const start = (track) => `0000ftypisom moov mvhd${"\0".repeat(14)}\x03\x68\0\0\x03\x68 ${track}${" ".repeat(400000)}`;
+  cdn = { "/v.m4s": start("vide hev1"), "/a.m4s": start("soun mp4a"), "/seg.m4s": "0000styp moof" };
+  const load = (name, range) =>
+    received({
+      tabId: 7,
+      frameId: 0,
+      url: at(name),
+      method: "GET",
+      type: "xmlhttprequest",
+      statusCode: 206,
+      timeStamp: Date.now(),
+      responseHeaders: [{ name: "content-type", value: "video/mp4" }, { name: "content-range", value: range }],
+    });
+  load("v", "bytes 0-1492/105223389");
+  load("a", "bytes 0-1492/61172556");
+  load("seg", "bytes 0-4999/5000");
+  await rest(20);
+  const { streams } = await findVideos(TAB);
+  assert.deepEqual(streams.map((s) => [s.url, s.audio]), [[at("v"), at("a")]]);
+  assert.ok(streams[0].link.includes(`&audio=${encodeURIComponent(at("a"))}`));
+  cdn = {};
+});

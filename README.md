@@ -90,8 +90,10 @@ A click on the picture shows the account and **Sign out**. That forgets all of i
 ## What it does not do
 
 - Protected (DRM) videos and DASH streams are shown but cannot be played.
-- Some sites send picture and sound as two files. Except for Facebook, each plays alone. If the video on the page can be heard, its button
+- Some sites send picture and sound as two files. They are put into one link if both are MP4 and of the same length, as on
+  Facebook and Bilibili. Others play alone: if the video on the page can be heard, its button
   does not offer the picture without the sound; the list shows it with a warning.
+- The link has the quality that the page has loaded. For a better one, choose it in the player of the page first.
 - Subtitles that a page loads in a format of its own (such as JSON) or that are part of the picture are not found.
 - Some sites only answer their own page. The extension says so; it does not get around it.
 - Advertisements that a page shows around its video stay behind. Those that are part of the stream do not.
