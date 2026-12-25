@@ -1,0 +1,16 @@
+{
+  "code_hex": "00112233445566778899aabbccddeeff",
+  "code_text": "008J-4CT4-ANK7-F24S-NAXW-SQFE-ZWDT",
+  "set": "5e7a",
+  "name": "device-0a1b",
+  "plain": "{\"title\":\"Đà Nẵng\"}",
+  "file": "{\"v\":1,\"set\":\"5e7a\",\"data\":\"AQIDBAUGBwgJCgsMyCqLI0bpzFTSqYrG7FnTzZEyZRqwROKRkLN8C3mCSp6ttzvVk0fC\"}",
+  "link_key": "https://example.com/v.mp4",
+  "mark": "7ce1e379a3aff09cc4d5c1486ed3e0199c5886e7806246ec40426e288e5d2edc",
+  "link_file": {
+    "set": "5e7a",
+    "name": "link-0bd80a77c3da01981b7a1876d1541370",
+    "plain": "{\"to\":\"0a1b\",\"link\":\"https://example.com/v.m3u8#stream-player&title=Đà Nẵng\"}",
+    "file": "{\"v\":1,\"set\":\"5e7a\",\"data\":\"CxHN83Z6TXoQQOp8+RTZy4lgJZCUi1Pgohw2AtLJNAa3Of5tzjkIZVvfkxoCarb86QDLIG9SYHznN2UqcQPUThamnIZXbCficsOwN4mvUQ9KI2VXUYnn2ZHA5jbKxmudABIKHGAkjvSAAS5kdw==\"}"
+  }
+}
