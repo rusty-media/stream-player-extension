@@ -361,29 +361,36 @@
     if (state() !== last) soon();
   }, 700);
 
+  /** A page in the background must not keep what it has thrown away. */
+  const rest = () => {
+    if (!document.hidden || !picture) return;
+    remove(picture);
+    picture = null;
+  };
+
+  const life = new AbortController();
+  const { signal } = life;
   function stop() {
     clearInterval(clock);
     clearTimeout(timer);
-    MEDIA.forEach((type) => document.removeEventListener(type, soon, true));
-    removeEventListener("scroll", arrange, true);
-    removeEventListener("resize", arrange);
-    removeEventListener("pointermove", pointer, true);
-    removeEventListener("pointerover", findPicture, true);
-    removeEventListener("pointerdown", elsewhere, true);
-    removeEventListener("keydown", escape, true);
+    life.abort();
+    // Of an extension that is gone, only a part is left.
+    chrome.runtime?.onMessage?.removeListener(changed);
+    chrome.storage?.onChanged?.removeListener(stored);
     [...boxes.keys()].forEach(remove);
     delete globalThis.streamPlayerOverlay;
     delete globalThis.streamPlayerVideoAt;
   }
 
-  MEDIA.forEach((type) => document.addEventListener(type, soon, true));
-  addEventListener("scroll", arrange, { capture: true, passive: true });
-  addEventListener("resize", arrange);
-  addEventListener("pointermove", pointer, { capture: true, passive: true });
-  addEventListener("pointerover", findPicture, { capture: true, passive: true });
-  addEventListener("pointerdown", elsewhere, true);
-  addEventListener("keydown", escape, true);
-  document.addEventListener("fullscreenchange", arrange);
+  MEDIA.forEach((type) => document.addEventListener(type, soon, { capture: true, signal }));
+  addEventListener("scroll", arrange, { capture: true, passive: true, signal });
+  addEventListener("resize", arrange, { signal });
+  addEventListener("pointermove", pointer, { capture: true, passive: true, signal });
+  addEventListener("pointerover", findPicture, { capture: true, passive: true, signal });
+  addEventListener("pointerdown", elsewhere, { capture: true, signal });
+  addEventListener("keydown", escape, { capture: true, signal });
+  document.addEventListener("fullscreenchange", arrange, { signal });
+  document.addEventListener("visibilitychange", rest, { signal });
   chrome.runtime.onMessage.addListener(changed);
   chrome.storage.onChanged.addListener(stored);
   globalThis.streamPlayerOverlay = soon;

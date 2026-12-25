@@ -67,7 +67,7 @@ It works in Microsoft Edge and Chrome.
    picture at the top of the popup. The window of Google closes the popup; if it does not come back, open it again.
 3. Enter the sync code once. The app shows it under **Settings**, **Account**, **Show sync code**. The link is sent then.
 
-After that, **Send to** opens the list of your devices, and a click on one of them sends the link. Devices are offered if they used sync in the last 30 days. A link opens
+After that, **Send to…** opens a window with your devices, and a click on one of them sends the link. Devices are offered if they used sync in the last 30 days. A link opens
 within seconds, or when the app is started next; after 7 days it is deleted unread.
 
 **Add to watch list** needs the same sign-in and code, but no device: the link stays until you remove it in the app. The
@@ -90,6 +90,8 @@ A click on the picture shows the account and **Sign out**. That forgets all of i
 ## What it does not do
 
 - Protected (DRM) videos and DASH streams are shown but cannot be played.
+- To save memory, a frame inside a page is only looked at once it loads a video. Torrents and links to YouTube videos in other frames
+  are not known to the right-click menu.
 - Some sites send picture and sound as two files. They are put into one link if both are MP4 and of the same length, as on
   Facebook and Bilibili. Others play alone: if the video on the page can be heard, its button
   does not offer the picture without the sound; the list shows it with a warning.

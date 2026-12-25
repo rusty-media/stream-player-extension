@@ -233,6 +233,9 @@
   "nothingHere": {
     "message": "There is nothing here that Stream Player can open."
   },
+  "close": {
+    "message": "Close"
+  },
   "sendToWhich": {
     "message": "Send to"
   }

@@ -66,22 +66,33 @@
   let told = null;
   let looked = 0;
   function tell(e) {
-    if (!chrome.runtime?.id) return;
+    // The extension was updated or removed: this script belongs to the old one.
+    if (!chrome.runtime?.id) return stop();
     looked = Date.now();
     const on = look(e);
     if (on === told) return;
     told = on;
     chrome.runtime.sendMessage({ type: "menuState", on }).catch(() => {});
   }
+  const life = new AbortController();
+  const { signal } = life;
+  function stop() {
+    life.abort();
+    [path, video] = [[], null];
+    delete globalThis.streamPlayerMenu;
+  }
+
   // Another frame or tab may have told something else meanwhile.
   document.addEventListener("pointerenter", (e) => {
     told = null;
     tell(e);
-  });
-  addEventListener("focus", () => (told = null));
-  addEventListener("pointermove", (e) => Date.now() - looked > 60 && tell(e), { capture: true, passive: true });
-  addEventListener("pointerover", tell, { capture: true, passive: true });
-  addEventListener("contextmenu", tell, true);
+  }, { signal });
+  addEventListener("focus", () => (told = null), { signal });
+  addEventListener("pointermove", (e) => Date.now() - looked > 60 && tell(e), { capture: true, passive: true, signal });
+  addEventListener("pointerover", tell, { capture: true, passive: true, signal });
+  addEventListener("contextmenu", tell, { capture: true, signal });
+  // A page in the background must not keep what it has thrown away.
+  document.addEventListener("visibilitychange", () => document.hidden && ([path, video] = [[], null]), { signal });
 
   /** Clicks the button and tells where the page wants to go, instead of going there. */
   function click() {

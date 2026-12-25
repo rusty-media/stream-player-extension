@@ -2,7 +2,7 @@
 // memory of the browser and goes away with the tab.
 
 import { classify, facebookFile, isPartial, matchVideo, openLink, wholeFile, wholeSize, youtubePage } from "./links.js";
-import { describe, findVideos, forgetInspected, linkOf, markUsed, tabKey as key } from "./find.js";
+import { describe, findVideos, forgetInspected, forgetPage, linkOf, markUsed, tabKey as key } from "./find.js";
 import { openClicked } from "./torrent.js";
 import { answers as sending, fromPopup, needsPopup } from "./send.js";
 
@@ -43,6 +43,20 @@ function tell(tab) {
   waiting.set(tab, setTimeout(send, 500));
 }
 
+/** Every script costs memory in every frame, so only the main page always has them. The others get them with their first video. */
+const addScripts = (tab, frame = 0) =>
+  chrome.scripting.executeScript({ target: { tabId: tab, frameIds: [frame] }, files: ["overlay.js", "menu.js"] }).catch(() => {});
+
+const entered = new Set();
+function enter(tab, frame) {
+  const name = `${tab} ${frame}`;
+  // The scripts do nothing where they are already, but a frame can get a new page.
+  if (!frame || entered.has(name)) return;
+  entered.add(name);
+  setTimeout(() => addScripts(tab, frame), 500);
+  setTimeout(() => entered.delete(name), 5000);
+}
+
 function note(tab, { url: address, kind, size: loaded, at, frame }) {
   const url = wholeFile(address);
   // Of a piece, the size says nothing.
@@ -80,6 +94,8 @@ chrome.webRequest.onHeadersReceived.addListener(
     const url = embedded ?? address;
     const kind = embedded ? "youtube" : classify({ url, method, type, contentType: headers["content-type"], size, partial: isPartial(headers) });
     if (!kind) return;
+    // Players of YouTube have them by the manifest.
+    if (!["api", "subtitle", "youtube"].includes(kind)) enter(tabId, frameId);
     note(tabId, { url, kind, size, at: timeStamp, frame: frameId });
   },
   { urls: ["http://*/*", "https://*/*"], types: ["xmlhttprequest", "media", "object", "other", "main_frame", "sub_frame"] },
@@ -90,7 +106,10 @@ chrome.tabs.onUpdated.addListener((tab, { url }) => {
   if (url && new URL(url).hostname.endsWith("youtube.com")) enqueue(() => badge(tab, youtubePage(url) ? 1 : 0));
 });
 
-chrome.tabs.onRemoved.addListener((tab) => enqueue(() => chrome.storage.session.remove(key(tab))));
+chrome.tabs.onRemoved.addListener((tab) => {
+  forgetPage(tab);
+  enqueue(() => chrome.storage.session.remove(key(tab)));
+});
 
 /** "Open in Stream Player" in the menu of the right mouse button. Grey until `menu.js` finds something under the mouse. */
 const MENU = "open";
@@ -114,16 +133,13 @@ async function openHere(info, tab) {
 // Not into the log: the error may tell something about the link.
 chrome.contextMenus.onClicked.addListener((info, tab) => void openHere(info, tab).catch(() => {}));
 
-/** Runs in every frame of a page: what it has loaded so far. */
+/** Runs in every frame of a page: what it has loaded so far. As a part of the page, as a space of its own would stay there. */
 function loadedLinks() {
   const videos = [...document.querySelectorAll("video")].map((v) => [v.currentSrc, null]);
   // Other servers do not tell the size: it is 0 then.
   const loaded = performance.getEntriesByType("resource").map((e) => [e.name, e.encodedBodySize || null]);
-  return { page: location.href, links: [...videos, ...loaded] };
+  return { page: location.href, videos: videos.length, links: [...videos, ...loaded] };
 }
-
-const addScripts = (tab) =>
-  chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, files: ["overlay.js", "menu.js"] }).catch(() => {});
 
 // Pages that are open already have no scripts, or those of the version before, which stop.
 chrome.runtime.onInstalled.addListener(async () => {
@@ -135,9 +151,11 @@ chrome.runtime.onInstalled.addListener(async () => {
 async function rescan(tab) {
   forgetInspected();
   const target = { tabId: tab, allFrames: true };
-  const frames = await chrome.scripting.executeScript({ target, func: loadedLinks }).catch(() => []);
+  const frames = await chrome.scripting.executeScript({ target, func: loadedLinks, world: "MAIN" }).catch(() => []);
+  const wanted = new Set([0]);
   for (const { frameId: frame, result } of frames) {
     if (!result) continue;
+    if (result.videos) wanted.add(frame);
     const at = Date.now();
     const embedded = frame ? youtubePage(result.page) : null;
     if (embedded) await note(tab, { url: embedded, kind: "youtube", size: null, at, frame });
@@ -145,10 +163,12 @@ async function rescan(tab) {
     const times = Map.groupBy(result.links, ([url]) => url);
     for (const [url, size] of new Map(result.links)) {
       const kind = /^https?:/.test(url) ? classify({ url, size, partial: times.get(url).length > 1 }) : null;
-      if (kind) await note(tab, { url, kind, size: null, at, frame });
+      if (!kind) continue;
+      if (!["api", "subtitle"].includes(kind)) wanted.add(frame);
+      await note(tab, { url, kind, size: null, at, frame });
     }
   }
-  await addScripts(tab);
+  await Promise.all([...wanted].map((frame) => addScripts(tab, frame)));
   tell(tab);
 }
 

@@ -206,6 +206,9 @@ export function describe({ kind, info, size, height, seconds, asset }) {
 // Reading the data of a Facebook page takes a moment, and it only changes with the page.
 const facebookPages = new Map();
 
+/** The tab is gone. */
+export const forgetPage = (tab) => facebookPages.delete(tab);
+
 async function facebookPage(tab) {
   const old = facebookPages.get(tab.id);
   if (old?.url === tab.url && Date.now() - old.at < 30000) return old.videos;

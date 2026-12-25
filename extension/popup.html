@@ -26,7 +26,6 @@
           <button class="main"></button>
         </div>
       </form>
-      <div id="waitingFor" class="devices"></div>
     </section>
     <main id="streams"></main>
     <p id="hint" hidden></p>
@@ -47,6 +46,16 @@
       <div></div>
     </details>
     <p id="status" role="status"></p>
+    <dialog id="choose" aria-labelledby="chooseTitle">
+      <div>
+        <header>
+          <h1 id="chooseTitle"></h1>
+          <button id="chooseClose">✕</button>
+        </header>
+        <p id="chooseWhat" class="short"></p>
+        <div id="chooseList" class="menu"></div>
+      </div>
+    </dialog>
     <script type="module" src="popup.js"></script>
   </body>
 </html>
