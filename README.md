@@ -110,6 +110,8 @@ node --test test/*.test.mjs        # tests
 scripts/package.sh                 # dist/stream-player-extension-<version>.zip
 ```
 
+[docs/release.md](docs/release.md) tells how to release, also to the Chrome Web Store.
+
 The files in Drive have the format of the app (`src/sync` there). `test/sync-vectors.json` is the same in both repositories. The `key` in the
 manifest is public. It fixes the ID of the extension, which is part of the address that Google sends its answer to.
 
