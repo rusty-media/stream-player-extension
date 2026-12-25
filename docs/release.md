@@ -1,0 +1,54 @@
+# Release
+
+1. Raise `version` in `extension/manifest.json` and merge it into `main`.
+2. Tag it: `git tag v0.5.1 && git push origin v0.5.1`.
+3. The workflow **Release** tests and packs it and makes the release on GitHub. Then it waits for your approval and sends it to the review
+   of the Chrome Web Store. The store publishes it by itself once it is approved.
+
+A job that failed can run again. The store takes each version only once, and no new one while it still reviews another.
+
+Until the steps below are done, there are only releases on GitHub.
+
+## Set up the store, once
+
+The first version cannot come from the workflow: the store only makes new items by hand.
+
+1. Register at the [developer dashboard](https://chrome.google.com/webstore/devconsole) and switch on 2-step verification.
+2. Run `scripts/package.sh --store`, choose **Add new item** and upload `dist/…-store.zip`. Do not publish yet.
+3. Tab **Package**, **View public key**: put it as one line, without the first and last one, into `key` in `extension/manifest.json`. Then the
+   extension has the same ID from the store and from a folder. It is a new ID, so everybody has to install it again.
+4. Add `https://<item ID>.chromiumapp.org/` to the redirect addresses of the OAuth client in Google Cloud, and set the consent screen to
+   **In production**. Without this nobody can sign in with Google.
+5. Fill in **Store listing** and **Privacy**, with a link to a privacy policy, and publish this first version by hand.
+
+## Let the workflow in, once
+
+There is no key or password: Google trusts the job of this repository that runs in the environment `production`.
+
+```bash
+PROJECT=<project ID>
+REPO=thanhngochoang/stream-player-extension
+gcloud services enable chromewebstore.googleapis.com iamcredentials.googleapis.com sts.googleapis.com --project "$PROJECT"
+gcloud iam service-accounts create chrome-web-store --project "$PROJECT"
+gcloud iam workload-identity-pools create github --project "$PROJECT" --location global
+gcloud iam workload-identity-pools providers create-oidc extension --project "$PROJECT" --location global \
+  --workload-identity-pool github --issuer-uri https://token.actions.githubusercontent.com \
+  --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository" \
+  --attribute-condition "assertion.repository == '$REPO' && assertion.environment == 'production'"
+POOL="$(gcloud iam workload-identity-pools describe github --project "$PROJECT" --location global --format 'value(name)')"
+gcloud iam service-accounts add-iam-policy-binding "chrome-web-store@$PROJECT.iam.gserviceaccount.com" --project "$PROJECT" \
+  --role roles/iam.workloadIdentityUser --member "principalSet://iam.googleapis.com/$POOL/attribute.repository/$REPO"
+echo "$POOL/providers/extension"
+```
+
+1. Dashboard, **Account**: add `chrome-web-store@<project ID>.iam.gserviceaccount.com` as the service account.
+2. GitHub, **Settings**, **Environments**: make `production`, with yourself as **Required reviewer**, and allow only tags `v*`. Do this
+   before the next step: without it, GitHub makes the environment by itself and asks nobody.
+3. GitHub, **Settings**, **Secrets and variables**, **Actions**, **Variables** of the repository. None of them is secret:
+
+| Variable | Value |
+| --- | --- |
+| `CWS_IDENTITY_PROVIDER` | The last line of the commands above, `projects/…/providers/extension` |
+| `CWS_SERVICE_ACCOUNT` | `chrome-web-store@<project ID>.iam.gserviceaccount.com` |
+| `CWS_PUBLISHER_ID` | Dashboard, **Publisher**, **Settings** |
+| `CWS_ITEM_ID` | The ID of the extension. The workflow uses the store once this is set, so set it last |
