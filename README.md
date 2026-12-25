@@ -31,7 +31,7 @@ server and which other players ignore. **Subtitles** has their own links.
 platform pack from it, to browse the site inside the app. The command needs the source code of the app.
 
 For YouTube, also when it is part of another page, the link is that of the video page. The app finds the video and its
-captions from there.
+captions from there. In its lists, the picture of a video gets the same button while the mouse is on it.
 
 **On the page:** each video whose link is known has its own button with **Open in app** and **Copy**. It hides while the
 video plays and the pointer rests. **⋮** opens a menu to send this video to a device
@@ -48,7 +48,7 @@ it again, also for videos from before the extension was installed.
 
 ## Right-click
 
-Right-click a video that has a button of the extension, a magnet link, a torrent file or a download button, and choose **Open in Stream Player**.
+Right-click a video that has a button of the extension, a link to a YouTube video, a magnet link, a torrent file or a download button, and choose **Open in Stream Player**.
 It is grey where nothing was found. For buttons and download links that only tell where they go when they are clicked, it can be chosen, and
 says so if it was nothing. A normal click stays as it is: your usual download program gets the torrent.
 
@@ -64,10 +64,10 @@ It works in Microsoft Edge and Chrome.
 
 1. Turn on sync in the app: **Settings**, **Account**. It needs a version of the app that receives links.
 2. Choose **Send to a device** in the extension and sign in with the same Google account. Or sign in first, with the
-   picture at the bottom of the popup. The window of Google closes the popup; if it does not come back, open it again.
+   picture at the top of the popup. The window of Google closes the popup; if it does not come back, open it again.
 3. Enter the sync code once. The app shows it under **Settings**, **Account**, **Show sync code**. The link is sent then.
 
-The arrow beside the button chooses another device. Devices are offered if they used sync in the last 30 days. A link opens
+After that, **Send to** opens the list of your devices, and a click on one of them sends the link. Devices are offered if they used sync in the last 30 days. A link opens
 within seconds, or when the app is started next; after 7 days it is deleted unread.
 
 **Add to watch list** needs the same sign-in and code, but no device: the link stays until you remove it in the app. The
@@ -85,13 +85,15 @@ What goes where:
 - Pages get none of this. The button on a video is a script of the extension beside the page: it only gets the names of the devices, when you open
   its menu, and only says which video is meant. The extension makes the link itself, and only for videos.
 
-**Sign out** forgets all of it in this browser. It does not delete what is in Drive, and other devices stay signed in.
+A click on the picture shows the account and **Sign out**. That forgets all of it in this browser. It does not delete what is in Drive, and other devices stay signed in.
 
 ## What it does not do
 
 - Protected (DRM) videos and DASH streams are shown but cannot be played.
-- Some sites send picture and sound as two files. Except for Facebook, each plays alone. If the video on the page can be heard, its button
+- Some sites send picture and sound as two files. They are put into one link if both are MP4 and of the same length, as on
+  Facebook and Bilibili. Others play alone: if the video on the page can be heard, its button
   does not offer the picture without the sound; the list shows it with a warning.
+- The link has the quality that the page has loaded. For a better one, choose it in the player of the page first.
 - Subtitles that a page loads in a format of its own (such as JSON) or that are part of the picture are not found.
 - Some sites only answer their own page. The extension says so; it does not get around it.
 - Advertisements that a page shows around its video stay behind. Those that are part of the stream do not.

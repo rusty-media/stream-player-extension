@@ -66,7 +66,7 @@ async function ask(type, more) {
 
 function deviceButtons(pick) {
   return sending.devices.map((device) => {
-    const button = node("button", device.id === sending.to?.id ? "chosen" : "", (device.id === sending.to?.id ? "✓ " : "") + device.name);
+    const button = node("button", "", device.name);
     button.title = device.name;
     button.disabled = sending.busy;
     button.addEventListener("click", () => pick(device.id));
@@ -74,27 +74,27 @@ function deviceButtons(pick) {
   });
 }
 
+/** Whether there are devices to choose from. */
+const canChoose = () => Boolean(sending?.ready && sending.devices.length);
+
 function sendButtons(stream, line) {
-  const group = node("div", "sendTo");
-  const [main, more, list, later] = [node("button"), node("button", "more", "▾"), node("div", "devices"), node("button", "", t("later"))];
+  const [main, list, later] = [node("button"), node("div", "devices"), node("button", "", t("later"))];
   const { id, url, title, incognito } = tab;
   const send = (to, later) => {
     sender.open = false;
     return ask("sendLink", { link: stream.link, stream, tab: { id, url, title, incognito }, to, later });
   };
   later.addEventListener("click", () => send(undefined, true));
-  const sender = { stream, line, main, more, list, later, send, open: false };
-  main.addEventListener("click", () => send(sending?.to?.id));
-  more.title = t("otherDevice");
-  more.setAttribute("aria-label", t("otherDevice"));
-  more.addEventListener("click", async () => {
+  const sender = { stream, line, main, list, later, send, open: false };
+  main.addEventListener("click", async () => {
+    // It goes on with the sign-in, the code or the search for devices.
+    if (!canChoose()) return send();
     sender.open = !sender.open;
     showSending(sending);
     if (sender.open) showSending((await chrome.runtime.sendMessage({ type: "sendState", fresh: true })) ?? sending);
   });
-  group.append(main, more);
   senders.push(sender);
-  return { group, list, later };
+  return { main, list, later };
 }
 
 const PERSON = "M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z";
@@ -115,16 +115,22 @@ function face({ photo, account }) {
   return svg;
 }
 
+/** Whether the menu of the account is open. */
+let accountOpen = false;
+function openAccount(open) {
+  accountOpen = open;
+  showSending(sending);
+}
+
 /** Shows what the background said last; null if it did not answer. */
 async function showSending(state) {
   sending = state ?? { ready: false, account: null, devices: [], to: null, ask: null, busy: false, result: { error: "other" } };
-  const { ready, account, devices, to, busy, result } = sending;
-  for (const { main, more, list, later, send, open } of senders) {
-    main.textContent = to ? t("sendTo", to.name) : t("send");
-    main.title = main.textContent;
-    main.disabled = more.disabled = later.disabled = busy;
-    more.hidden = !ready || !devices.length;
-    more.setAttribute("aria-expanded", String(open));
+  const { ready, account, busy, result } = sending;
+  for (const { main, list, later, send, open } of senders) {
+    main.textContent = canChoose() ? `${t("sendToWhich")} ${open ? "▾" : "▸"}` : t("send");
+    main.disabled = later.disabled = busy;
+    if (canChoose()) main.setAttribute("aria-expanded", String(open));
+    else main.removeAttribute("aria-expanded");
     const again = node("button", "", t("lookAgain"));
     again.disabled = busy;
     again.addEventListener("click", () => ask("sendSignIn"));
@@ -144,14 +150,20 @@ async function showSending(state) {
   $("waitingFor").replaceChildren(...(waiting === "device" ? deviceButtons((id) => ask("sendLink", { to: id })) : []));
   $("send").hidden = !text.textContent && !waiting;
 
+  const known = account !== null || ready;
+  accountOpen &&= known;
   $("avatar").replaceChildren(face(sending));
-  $("who").textContent = account === null ? t("signIn") : t("account", account || "Google");
-  $("signIn").title = $("who").textContent;
-  // Signed in but without the code, it goes on from there.
-  $("signIn").disabled = busy || ready;
-  $("signIn").classList.toggle("in", ready);
-  $("signOut").hidden = account === null && !ready;
-  $("signOut").disabled = busy;
+  $("avatar").title = known ? t("account", account || "Google") : t("signIn");
+  $("avatar").setAttribute("aria-label", $("avatar").title);
+  if (known) $("avatar").setAttribute("aria-expanded", String(accountOpen));
+  else $("avatar").removeAttribute("aria-expanded");
+  // The menu can always be opened, but not a second window of Google.
+  $("avatar").disabled = busy && !known;
+  $("account").hidden = !accountOpen;
+  $("who").textContent = t("account", account || "Google");
+  // Signed in, but the code is still missing.
+  $("goOn").hidden = ready;
+  $("goOn").disabled = $("signOut").disabled = busy;
 
   if (!done) return;
   const used = await usedLinks();
@@ -169,7 +181,20 @@ async function prepareSending() {
     event.preventDefault();
     if ($("code").value.trim()) ask("sendCode", { code: $("code").value });
   });
-  $("signIn").addEventListener("click", () => ask("sendSignIn"));
+  $("avatar").addEventListener("click", () => {
+    if (sending.account === null && !sending.ready) ask("sendSignIn");
+    else openAccount(!accountOpen);
+  });
+  addEventListener("click", (event) => {
+    // Not by what was clicked: the picture in the button is a new one by now.
+    const path = event.composedPath();
+    if (accountOpen && !path.includes($("account")) && !path.includes($("avatar"))) openAccount(false);
+  });
+  $("goOn").textContent = t("codeDone");
+  $("goOn").addEventListener("click", () => {
+    accountOpen = false;
+    ask("sendSignIn");
+  });
   $("signOut").textContent = t("signOut");
   $("signOut").addEventListener("click", () => ask("sendForget"));
   // This may be a popup that was opened again while the link was on its way.
@@ -283,8 +308,8 @@ for (const s of streams) {
     const open = openButton(s.link, () => use(s, "open", line));
     open.classList.toggle("main", first);
     const actions = node("div", "actions");
-    const { group, list, later } = sendButtons(s, line);
-    actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)), group, later);
+    const { main, list, later } = sendButtons(s, line);
+    actions.append(open, copyButton(t("copy"), s.link, false, () => use(s, "copy", line)), main, later);
     line.append(actions, list);
     const before = used.find((u) => u.url === s.url);
     if (before) showUsed(line, before);

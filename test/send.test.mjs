@@ -46,6 +46,8 @@ let told = [];
 /** The menu of the right mouse button, and the video that was under it. */
 let menu, chooseMenu, underMouse;
 let received;
+/** The scripts that were put into tabs, from the start on. */
+const injected = [];
 let inFront = true;
 let tokens = 0;
 globalThis.chrome = {
@@ -54,6 +56,7 @@ globalThis.chrome = {
   tabs: {
     onUpdated: event(),
     onRemoved: event(),
+    query: async () => [{ id: 7 }, { id: 8, discarded: true }],
     update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
     sendMessage: async (id, { type }) => {
       if (type === "pause") told.push([id, type]);
@@ -67,7 +70,12 @@ globalThis.chrome = {
     onClicked: { addListener: (f) => (chooseMenu = f) },
   },
   windows: { getAll: async () => [{ focused: false }, { focused: inFront }] },
-  scripting: { executeScript: async () => [] },
+  scripting: {
+    executeScript: async ({ target, files }) => {
+      if (files) injected.push([target.tabId, files]);
+      return [];
+    },
+  },
   storage: { session: area(), local: area() },
   i18n: { getMessage: (name) => name, getUILanguage: () => "en" },
   runtime: { id: ID, onInstalled: { addListener: (f) => f() }, getContexts: async () => openPopups, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
@@ -673,5 +681,35 @@ test("a piece of a Facebook file is taken as the whole file, and one with only s
   load("film");
   await rest(20);
   assert.deepEqual(await found(), [at("film")]);
+  cdn = {};
+});
+
+test("pages that are open already get the scripts when the extension is installed or updated", () => {
+  assert.deepEqual(injected.slice(0, 1), [[7, ["overlay.js", "menu.js"]]]);
+  assert.ok(!injected.some(([id]) => id === 8));
+});
+
+test("a page that loads picture and sound as two long files gets one link with both", async () => {
+  const at = (name) => `https://cdn.example/${name}.m4s?sig=1`;
+  const start = (track) => `0000ftypisom moov mvhd${"\0".repeat(14)}\x03\x68\0\0\x03\x68 ${track}${" ".repeat(400000)}`;
+  cdn = { "/v.m4s": start("vide hev1"), "/a.m4s": start("soun mp4a"), "/seg.m4s": "0000styp moof" };
+  const load = (name, range) =>
+    received({
+      tabId: 7,
+      frameId: 0,
+      url: at(name),
+      method: "GET",
+      type: "xmlhttprequest",
+      statusCode: 206,
+      timeStamp: Date.now(),
+      responseHeaders: [{ name: "content-type", value: "video/mp4" }, { name: "content-range", value: range }],
+    });
+  load("v", "bytes 0-1492/105223389");
+  load("a", "bytes 0-1492/61172556");
+  load("seg", "bytes 0-4999/5000");
+  await rest(20);
+  const { streams } = await findVideos(TAB);
+  assert.deepEqual(streams.map((s) => [s.url, s.audio]), [[at("v"), at("a")]]);
+  assert.ok(streams[0].link.includes(`&audio=${encodeURIComponent(at("a"))}`));
   cdn = {};
 });

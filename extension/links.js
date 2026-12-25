@@ -4,6 +4,8 @@
 const FILES = ["mp4", "webm", "mkv", "m4v", "mov"];
 // Pieces of a stream that the playlist already covers.
 const PIECES = ["ts", "m4s", "aac", "m4a", "key", "init"];
+// Of these, some sites have one long file for the picture and one for the sound.
+const TRACKS = ["m4s", "m4a"];
 // What the app can read.
 const SUBTITLES = ["vtt", "webvtt", "srt", "ass", "ssa"];
 const SUBTITLE_TYPES = ["text/vtt", "application/x-subrip", "text/srt", "text/x-ssa", "text/x-ass"];
@@ -116,8 +118,8 @@ export function readFacebookPage() {
   return found;
 }
 
-/** Returns "hls", "dash", "file", "subtitle", "api" "part" or null. `size` is the whole size, if known. */
-export function classify({ url, method = "GET", type, contentType = "", size = null }) {
+/** Returns "hls", "dash", "file", "subtitle", "api" "part" or null. `size` is the whole size, if known, and `partial` whether only a part of the file was loaded. */
+export function classify({ url, method = "GET", type, contentType = "", size = null, partial = false }) {
   if (method !== "GET" || !/^https?:/.test(url)) return null;
   const { hostname } = new URL(url);
   if (hostname.endsWith(YOUTUBE_PIECES)) return null;
@@ -128,6 +130,7 @@ export function classify({ url, method = "GET", type, contentType = "", size = n
   if (mime.includes("mpegurl") || ext === "m3u8") return "hls";
   if (mime === "application/dash+xml" || ext === "mpd") return "dash";
   if (SUBTITLE_TYPES.includes(mime) || (SUBTITLES.includes(ext) && mime !== "text/html")) return "subtitle";
+  if (partial && TRACKS.includes(ext)) return "file";
   if (PIECES.includes(ext)) return null;
   if (mime.startsWith("video/") || (FILES.includes(ext) && !/^(text|image)\//.test(mime))) {
     if (mime === "video/mp2t" || mime === "video/iso.segment") return null;
@@ -143,6 +146,12 @@ export function wholeSize(headers) {
   const range = /\/(\d+)\s*$/.exec(headers["content-range"] ?? "");
   const size = range ? range[1] : headers["content-range"] ? null : headers["content-length"];
   return size ? Number(size) : null;
+}
+
+/** Whether an answer is only a part of a file. The pieces of a stream are mostly files of their own. */
+export function isPartial(headers) {
+  const [, from, to, size] = /^bytes (\d+)-(\d+)\/(\d+)\s*$/.exec(headers["content-range"] ?? "") ?? [];
+  return size !== undefined && Number(to) - Number(from) + 1 < Number(size);
 }
 
 /** Reads what matters from an HLS playlist, or returns null if it is none. */
@@ -251,6 +260,47 @@ export function readFileStart(bytes) {
   if (text.slice(4, 8) !== "ftyp" || !text.includes("moov")) return null;
   const has = (...names) => names.some((n) => text.includes(n));
   return { drm: has("encv", "enca", "pssh"), video: has("vide"), audio: has("soun") };
+}
+
+/** How long an MP4 file is, from its start, or null. */
+export function fileSeconds(bytes) {
+  const text = new TextDecoder("latin1").decode(bytes);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Newer boxes have some numbers of twice the size.
+  const inside = (name) => text.indexOf(name) + name.length;
+  const long = (box) => view.getUint8(box) === 1;
+  const number = (box, at) => (long(box) ? Number(view.getBigUint64(box + at)) : view.getUint32(box + at));
+  try {
+    const film = inside("mvhd");
+    const scale = view.getUint32(film + (long(film) ? 20 : 12));
+    const length = number(film, long(film) ? 24 : 16) || (text.includes("mehd") ? number(inside("mehd"), 4) : 0);
+    // All bits set: not known.
+    return text.includes("mvhd") && scale && length && length < 0xffffffff ? length / scale : null;
+  } catch {
+    // It ends too early.
+    return null;
+  }
+}
+
+/** Puts files that have only a picture together with their sound. What has neither, a sound that is
+ * left over and what a playlist already plays is taken out. */
+export function joinTracks(streams) {
+  const isTrack = (s) => s.kind === "file" && TRACKS.includes(extension(s.url));
+  const only = (s, one, other) => s.kind === "file" && !s.asset && s.info?.[one] && !s.info[other];
+  const sounds = streams.filter((s) => only(s, "audio", "video") && s.seconds && !s.info.drm);
+  const lists = streams.filter((s) => s.kind === "hls" && s.info && !s.blocked);
+  const same = (a, b, more) => Math.abs(a - b) <= more;
+  const covered = ({ seconds }) => lists.some(({ info }) => !info.seconds || !seconds || same(info.seconds, seconds, Math.max(2, seconds * 0.01)));
+  const joined = streams.map((s) => {
+    if (!only(s, "video", "audio") || !s.seconds) return s;
+    const near = sounds.filter((a) => a.frame === s.frame && same(a.seconds, s.seconds, 1));
+    // The one that was loaded with it.
+    const [sound] = near.sort((a, b) => Math.abs(a.at - s.at) - Math.abs(b.at - s.at));
+    return sound ? { ...s, audio: sound.url, info: { ...s.info, audio: true } } : s;
+  });
+  const used = new Set(joined.map((s) => s.audio));
+  const short = (s) => only(s, "audio", "video") && s.size !== null && s.size < MIN_FILE;
+  return joined.filter((s) => !used.has(s.url) && !short(s) && !(isTrack(s) && (!s.info?.video || covered(s))));
 }
 
 /** The site that a page belongs to, or null for pages of the browser. */

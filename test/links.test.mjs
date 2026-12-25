@@ -9,8 +9,11 @@ import {
   classify,
   facebookFile,
   facebookVideo,
+  fileSeconds,
   guessLanguage,
   isSubtitle,
+  isPartial,
+  joinTracks,
   joinParts,
   likeness,
   matchVideo,
@@ -300,4 +303,73 @@ test("puts what has no sound or no picture last, also if it was used before", ()
   const short = hls("whole.m3u8", { seconds: 300 });
   assert.deepEqual(sortStreams([silent, sound, short]).at(0), short);
   assert.deepEqual(sortStreams([silent, sound, short], methodOf(silent)).at(0), short);
+});
+
+test("a file of pieces' name that is loaded bit by bit is a whole one", () => {
+  const range = (value) => isPartial({ "content-range": value });
+  assert.equal(range("bytes 0-1492/61172556"), true);
+  assert.equal(range("bytes 306376-347428/61172556"), true);
+  // A piece that is a file of its own, or one of unknown length.
+  for (const value of ["bytes 0-4999/5000", "bytes 0-99/*", undefined]) assert.equal(range(value), false, value);
+  assert.equal(kind("https://a.test/1.m4s?e=1", "video/mp4", { size: 6e7, partial: true }), "file");
+  assert.equal(kind("https://a.test/sound.m4a", "audio/mp4", { size: 6e5, partial: true }), "file");
+  assert.equal(kind("https://a.test/1.m4s", "video/mp4", { size: 6e7 }), null);
+  assert.equal(kind("https://a.test/1.ts", "video/mp2t", { size: 6e7, partial: true }), null);
+});
+
+/** The start of an MP4 file with these boxes in `moov`. */
+const box = (name, ...numbers) => {
+  const bytes = new Uint8Array(name.length + numbers.length * 4);
+  bytes.set(new TextEncoder().encode(name));
+  numbers.forEach((n, i) => new DataView(bytes.buffer).setUint32(name.length + i * 4, n));
+  return [...bytes];
+};
+const mp4 = (...boxes) => new Uint8Array([...box("0000ftyp"), ...box("moov"), ...boxes.flat()]);
+
+test("reads how long a file is", () => {
+  assert.equal(fileSeconds(mp4(box("mvhd", 0, 0, 0, 1000, 7463288))), 7463.288);
+  assert.equal(fileSeconds(mp4(box("mvhd", 0x01000000, 0, 0, 0, 0, 1000, 0, 5000))), 5);
+  // In a file of fragments another box says it.
+  assert.equal(fileSeconds(mp4(box("mvhd", 0, 0, 0, 1000, 0), box("mehd", 0, 9000))), 9);
+  for (const none of [mp4(), mp4(box("mvhd", 0, 0, 0, 1000, 0)), mp4(box("mvhd", 0, 0, 0, 0, 5)), mp4(box("mvhd", 0, 0, 0, 1000, 0xffffffff)), mp4(box("mvhd", 0))])
+    assert.equal(fileSeconds(none), null);
+});
+
+const track = (url, seconds, info, more) => ({ kind: "file", url: `https://a.test/${url}`, seconds, size: 1, at: 1, frame: 0, info: { drm: false, ...info }, ...more });
+const PICTURE = { video: true, audio: false };
+const SOUND = { video: false, audio: true };
+
+test("puts a picture together with the sound of the same length", () => {
+  const picture = track("v.m4s", 7462.9, PICTURE);
+  const sound = track("a.m4s", 7463.3, SOUND);
+  const [joined, ...rest] = joinTracks([sound, picture]);
+  assert.deepEqual(rest, []);
+  assert.equal(joined.url, picture.url);
+  assert.equal(joined.audio, sound.url);
+  assert.equal(joined.info.audio, true);
+  // What was read before stays as it is.
+  assert.equal(picture.info.audio, false);
+  assert.equal(matchVideo({ src: "blob:x", duration: 7462, sound: true }, [joined]), joined);
+});
+
+test("takes no sound that may belong to another video", () => {
+  const picture = track("v.m4s", 100, PICTURE);
+  for (const other of [track("a.m4s", 90, SOUND), track("a.m4s", null, SOUND), track("a.m4s", 100, SOUND, { frame: 3 }), track("a.m4s", 100, { ...SOUND, drm: true })])
+    assert.equal(joinTracks([picture, other]).find((s) => s.url === picture.url).audio, undefined);
+  // The one that was loaded with it.
+  const near = joinTracks([track("old.m4s", 100, SOUND, { at: 1 }), track("new.m4s", 100, SOUND, { at: 90 }), { ...picture, at: 80 }]);
+  assert.equal(near[0].audio, "https://a.test/new.m4s");
+});
+
+test("shows no sound alone and nothing that a playlist already covers", () => {
+  assert.deepEqual(joinTracks([track("a.m4s", 100, SOUND)]), []);
+  assert.deepEqual(joinTracks([track("seg.m4s", null, null)]).map((s) => s.url), []);
+  const film = { kind: "hls", url: "https://a.test/m.m3u8", info: { seconds: 100 } };
+  assert.deepEqual(joinTracks([film, track("v.m4s", 100, PICTURE), track("a.m4s", 100, SOUND)]), [film]);
+  // An advertisement is not the film, and a playlist that does not open helps nobody.
+  for (const other of [{ ...film, info: { seconds: 15 } }, { ...film, info: undefined, blocked: true }])
+    assert.equal(joinTracks([other, track("v.m4s", 100, PICTURE)]).length, 2);
+  // Other files are not touched.
+  const plain = { kind: "file", url: "https://a.test/song.mp4", size: 5e6, info: SOUND };
+  assert.deepEqual(joinTracks([plain, { ...plain, url: "https://a.test/click.mp4", size: 9e4 }]), [plain]);
 });

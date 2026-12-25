@@ -1,7 +1,7 @@
 // Notes the videos and interfaces that a tab asks for. Everything stays in the
 // memory of the browser and goes away with the tab.
 
-import { classify, facebookFile, matchVideo, openLink, wholeFile, wholeSize, youtubePage } from "./links.js";
+import { classify, facebookFile, isPartial, matchVideo, openLink, wholeFile, wholeSize, youtubePage } from "./links.js";
 import { describe, findVideos, forgetInspected, linkOf, markUsed, tabKey as key } from "./find.js";
 import { openClicked } from "./torrent.js";
 import { answers as sending, fromPopup, needsPopup } from "./send.js";
@@ -78,7 +78,7 @@ chrome.webRequest.onHeadersReceived.addListener(
     // A video from YouTube inside another page. The popup knows the page itself.
     const embedded = type === "sub_frame" ? youtubePage(address) : null;
     const url = embedded ?? address;
-    const kind = embedded ? "youtube" : classify({ url, method, type, contentType: headers["content-type"], size });
+    const kind = embedded ? "youtube" : classify({ url, method, type, contentType: headers["content-type"], size, partial: isPartial(headers) });
     if (!kind) return;
     note(tabId, { url, kind, size, at: timeStamp, frame: frameId });
   },
@@ -122,6 +122,15 @@ function loadedLinks() {
   return { page: location.href, links: [...videos, ...loaded] };
 }
 
+const addScripts = (tab) =>
+  chrome.scripting.executeScript({ target: { tabId: tab, allFrames: true }, files: ["overlay.js", "menu.js"] }).catch(() => {});
+
+// Pages that are open already have no scripts, or those of the version before, which stop.
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+  for (const { id, discarded } of tabs) if (!discarded) addScripts(id);
+});
+
 /** Finds the links again, also those from before the extension was there. */
 async function rescan(tab) {
   forgetInspected();
@@ -132,12 +141,14 @@ async function rescan(tab) {
     const at = Date.now();
     const embedded = frame ? youtubePage(result.page) : null;
     if (embedded) await note(tab, { url: embedded, kind: "youtube", size: null, at, frame });
+    // What was asked for again and again is loaded in parts.
+    const times = Map.groupBy(result.links, ([url]) => url);
     for (const [url, size] of new Map(result.links)) {
-      const kind = /^https?:/.test(url) ? classify({ url, size }) : null;
+      const kind = /^https?:/.test(url) ? classify({ url, size, partial: times.get(url).length > 1 }) : null;
       if (kind) await note(tab, { url, kind, size: null, at, frame });
     }
   }
-  await chrome.scripting.executeScript({ target, files: ["overlay.js", "menu.js"] }).catch(() => {});
+  await addScripts(tab);
   tell(tab);
 }
 

@@ -131,9 +131,6 @@
   "sendTo": {
     "message": "Send to $1"
   },
-  "otherDevice": {
-    "message": "Choose another device"
-  },
   "lookAgain": {
     "message": "Look again"
   },
@@ -235,5 +232,8 @@
   },
   "nothingHere": {
     "message": "There is nothing here that Stream Player can open."
+  },
+  "sendToWhich": {
+    "message": "Send to"
   }
 }

@@ -4,10 +4,12 @@ import {
   appLink,
   facebookFile,
   facebookVideo,
+  fileSeconds,
   guessLanguage,
   isFacebook,
   isSubtitle,
   joinParts,
+  joinTracks,
   methodOf,
   MIN_FILE,
   onFacebookServer,
@@ -99,11 +101,14 @@ async function inspectNow(stream) {
     if (stream.kind === "file") {
       if (!answer.ok) return { ...stream, blocked: true };
       const size = wholeSize(Object.fromEntries(answer.headers)) ?? stream.size;
-      const info = readFileStart(await start(answer));
+      const bytes = await start(answer);
+      const info = readFileStart(bytes);
+      const seconds = info && fileSeconds(bytes);
       // Facebook loads the sound of a video apart.
       if (onFacebookServer(stream.url) && info?.audio && !info.video) return null;
-      // The first piece of a stream, or a sound of the page.
-      return size !== null && size < MIN_FILE ? null : { ...stream, size, info };
+      // The first piece of a stream, or a sound of the page. The sound of a video may be short.
+      const sound = info?.audio && !info.video && seconds;
+      return size !== null && size < MIN_FILE && !sound ? null : { ...stream, size, info, seconds };
     }
     const text = answer.ok ? await answer.text() : "";
     const info = readPlaylist(text);
@@ -243,7 +248,7 @@ export async function findVideos(tab) {
       if (s.tracks?.sounds.includes(m.url)) m.info = { ...m.info, video: false, audio: true };
     }
   }
-  const streams = sortStreams(all.filter((s) => !s.pieces), known);
+  const streams = sortStreams(joinTracks(all.filter((s) => !s.pieces)), known);
   // Subtitles of a master playlist belong to it, all others to the page.
   const pieces = new Set(all.flatMap((s) => s.pieces ?? []));
   const own = streams.flatMap((s) => s.subtitles ?? []);
