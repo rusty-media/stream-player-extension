@@ -65,6 +65,8 @@
       youtube: youtubeId(video),
       id: facebookId(video),
       main,
+      // Whether it has a sound, also while it is muted.
+      sound: video.webkitAudioDecodedByteCount > 0,
     };
   }
 

@@ -10,7 +10,9 @@ import {
   joinParts,
   methodOf,
   MIN_FILE,
+  playlistInit,
   playlistSubtitles,
+  playlistTracks,
   playlistVariants,
   readFacebookPage,
   readFileStart,
@@ -106,9 +108,24 @@ async function inspectNow(stream) {
     // The address after redirects: the links in the playlist belong to it.
     const pieces = subtitlePieces(text, answer.url);
     const variants = playlistVariants(text, answer.url);
-    return { ...stream, info, pieces, variants, subtitles: playlistSubtitles(text, answer.url) };
+    const tracks = playlistTracks(text, answer.url);
+    const begin = !info.master && !pieces && playlistInit(text, answer.url);
+    if (begin) Object.assign(info, await tracksOf(begin));
+    return { ...stream, info, pieces, variants, tracks, subtitles: playlistSubtitles(text, answer.url) };
   } catch {
     return { ...stream, blocked: true };
+  }
+}
+
+/** Whether a playlist in MP4 has a picture and a sound, if its start says so. */
+async function tracksOf(url) {
+  try {
+    const signal = AbortSignal.timeout(6000);
+    const answer = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", headers: { Range: `bytes=0-${START - 1}` }, signal });
+    const info = answer.ok ? readFileStart(await start(answer)) : null;
+    return info?.video || info?.audio ? { video: info.video, audio: info.audio } : {};
+  } catch {
+    return {};
   }
 }
 
@@ -218,6 +235,10 @@ export async function findVideos(tab) {
     // Only the playlists of the single qualities know how long the video is.
     const media = all.find((m) => m.info && !m.info.master && s.variants?.includes(m.url));
     if (media) s.info = { ...s.info, seconds: media.info.seconds, live: media.info.live };
+    for (const m of all.filter((m) => m.info && !m.info.master)) {
+      if (s.tracks?.silent.includes(m.url)) m.info = { ...m.info, video: true, audio: false };
+      if (s.tracks?.sounds.includes(m.url)) m.info = { ...m.info, video: false, audio: true };
+    }
   }
   const streams = sortStreams(all.filter((s) => !s.pieces), known);
   // Subtitles of a master playlist belong to it, all others to the page.

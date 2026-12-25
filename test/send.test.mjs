@@ -91,11 +91,12 @@ globalThis.indexedDB = {
 
 // ---- the pretended Drive ----
 
+let cdn = {};
 let files, requests, refuse, now, photo, photoType;
 const reply = (status, body, headers = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
 globalThis.fetch = async (address, { method = "GET", headers = {}, body } = {}) => {
   const url = new URL(address);
-  if (url.hostname === "cdn.example") return reply(404, "");
+  if (url.hostname === "cdn.example") return Object.defineProperty(url.pathname in cdn ? reply(200, cdn[url.pathname]) : reply(404, ""), "url", { value: address });
   if (url.hostname === "lh3.googleusercontent.com") {
     assert.equal(headers.Authorization, undefined);
     return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": photoType } });
@@ -528,6 +529,29 @@ test("only scripts in pages may use the messages of the menu", async () => {
     assert.equal(await ask({ type: "videoDevices" }, sender), "refused");
     assert.equal(await ask({ type: "videoSend", url: STREAM.url }, sender), "refused");
   }
+});
+
+test("the button on a video that can be heard takes the playlist with the sound", async () => {
+  const media = (map = "") => `#EXTM3U\n${map}#EXTINF:600,\na.m4s\n#EXT-X-ENDLIST`;
+  cdn = {
+    "/s/master.m3u8": '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",URI="en.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\n1080.m3u8?token=1',
+    "/s/1080.m3u8": media(),
+    "/s/en.m3u8": media(),
+    "/s/lone.m3u8": media('#EXT-X-MAP:URI="init.mp4"\n'),
+    "/s/init.mp4": "0000ftypiso5 moov vide avc1",
+  };
+  const button = async (names, sound) => {
+    const streams = names.map((name, i) => ({ url: `https://cdn.example/s/${name}.m3u8`, kind: "hls", size: null, at: i, frame: 0 }));
+    await chrome.storage.session.set({ "tab-7": { streams, apis: [], subtitles: [] } });
+    const video = { src: "blob:x", duration: 600, main: true, sound };
+    return (await ask({ type: "match", videos: [video] }, PAGE))[0]?.url ?? null;
+  };
+  const url = (name) => `https://cdn.example/s/${name}.m3u8`;
+  // The address of the picture has got another token than in the master playlist, so its length says nothing about that one.
+  assert.equal(await button(["lone", "en", "master"], true), url("master"));
+  assert.equal(await button(["lone"], true), null);
+  assert.equal(await button(["lone"], false), url("lone"));
+  cdn = {};
 });
 
 test("the manifest has the ID that Google knows, and no secret is in the extension", async () => {

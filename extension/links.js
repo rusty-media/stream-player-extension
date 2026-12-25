@@ -144,13 +144,37 @@ export function readPlaylist(text) {
   return { master: false, drm, seconds, live: !/#EXT-X-ENDLIST/.test(text) };
 }
 
+const attributes = (list) =>
+  Object.fromEntries([...list.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(([, name, value]) => [name, value.replaceAll('"', "").trim()]));
+
+/** The playlists in a master playlist that are not whole: `silent` ones have their sound in another one, `sounds` are only that. */
+export function playlistTracks(text, base) {
+  const audio = [...text.matchAll(/^#EXT-X-MEDIA:(.*)$/gm)].map((m) => attributes(m[1])).filter((a) => a.TYPE === "AUDIO");
+  // A sound without an address is in the picture itself.
+  const inside = new Set(audio.filter((a) => !a.URI).map((a) => a["GROUP-ID"]));
+  const apart = new Set(audio.map((a) => a["GROUP-ID"]).filter((group) => !inside.has(group)));
+  const variants = [...text.matchAll(/^#EXT-X-STREAM-INF:(.*)\r?\n(?:#.*\r?\n)*([^#\r\n].*)$/gm)];
+  const full = (address) => new URL(address.trim(), base).href;
+  return {
+    silent: variants.filter((m) => apart.has(attributes(m[1]).AUDIO)).map((m) => full(m[2])),
+    sounds: audio.filter((a) => a.URI).map((a) => full(a.URI)),
+  };
+}
+
+/** The address of the start of a playlist in MP4, or null. It names the tracks. */
+export function playlistInit(text, base) {
+  const uri = attributes(/^#EXT-X-MAP:(.*)$/m.exec(text)?.[1] ?? "").URI;
+  return uri ? new URL(uri, base).href : null;
+}
+
+/** Whether nothing says that the sound or the picture is missing. */
+const complete = ({ info }) => info?.audio !== false && info?.video !== false;
+
 /** The subtitles that a master playlist offers. */
 export function playlistSubtitles(text, base) {
   const found = [];
   for (const [, list] of text.matchAll(/^#EXT-X-MEDIA:(.*)$/gm)) {
-    const a = Object.fromEntries(
-      [...list.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(([, name, value]) => [name, value.replaceAll('"', "").trim()]),
-    );
+    const a = attributes(list);
     // Forced ones only translate signs and foreign words.
     if (a.TYPE !== "SUBTITLES" || !a.URI || a.FORCED === "YES") continue;
     const url = new URL(a.URI, base).href;
@@ -253,6 +277,7 @@ export function sortStreams(streams, method) {
     if (s.kind === "dash" || s.info?.drm || s.blocked) return 0;
     if (s.kind === "file") return s.info && !(s.info.video && s.info.audio) ? 1 : 2;
     if (s.info?.master) return 4;
+    if (!complete(s)) return 1;
     // Shorter than a minute and not live: mostly an advertisement.
     return s.info && !s.info.live && s.info.seconds < 60 ? 1 : 3;
   };
@@ -264,16 +289,23 @@ export function sortStreams(streams, method) {
 
 /** The stream that a `<video>` of a page plays, or null if that is not certain enough.
  * `video` has the address and seconds as the browser knows them, the number of the video
- * if the page names it, and whether it is the main one of its page. */
+ * if the page names it, whether it is the main one of its page, and whether it made a sound. */
 export function matchVideo(video, streams) {
   const usable = streams.filter((s) => s.kind !== "dash" && !s.info?.drm && !s.blocked);
   const same = usable.find((s) => s.url === video.src || (video.id && s.id === video.id));
-  if (same) return same;
+  if (same) return video.sound && same.url !== video.src && !complete(same) ? null : same;
   // The page says which video this is, and it is none of these.
   if (video.id && usable.some((s) => s.id)) return null;
   if (/^https?:/.test(video.src ?? "") && classify({ url: video.src }) === "file") {
     return { kind: "file", url: video.src, at: 0 };
   }
+  const whole = usable.filter(complete);
+  // A picture without its sound is better than nothing, but not for a video that can be heard.
+  return likely(video, whole) ?? (whole.length || video.sound ? null : likely(video, usable));
+}
+
+/** Goes by the length, or takes what is left for the main video. */
+function likely(video, usable) {
   const live = video.duration === "live";
   const seconds = typeof video.duration === "number" ? video.duration : null;
   const length = (s) => s.info?.seconds || s.seconds || null;

@@ -205,8 +205,8 @@ function warning({ kind, info, blocked }) {
   if (kind === "dash") return t("noDash");
   if (info?.drm) return t("drm");
   if (blocked) return t("blocked");
-  if (kind === "file" && info && !info.audio) return t("noSound");
-  if (kind === "file" && info && !info.video) return t("onlySound");
+  if (info?.audio === false) return t("noSound");
+  if (info?.video === false) return t("onlySound");
   if (kind === "hls" && info && !info.master && !info.live && info.seconds < 60) return t("short");
   return "";
 }

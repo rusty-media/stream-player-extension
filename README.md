@@ -78,7 +78,8 @@ What goes where:
 ## What it does not do
 
 - Protected (DRM) videos and DASH streams are shown but cannot be played.
-- Some sites send picture and sound as two files. Except for Facebook, each plays alone.
+- Some sites send picture and sound as two files. Except for Facebook, each plays alone. If the video on the page can be heard, its button
+  does not offer the picture without the sound; the list shows it with a warning.
 - Subtitles that a page loads in a format of its own (such as JSON) or that are part of the picture are not found.
 - Some sites only answer their own page. The extension says so; it does not get around it.
 - Advertisements that a page shows around its video stay behind. Those that are part of the stream do not.
@@ -87,7 +88,7 @@ The links stay in the memory of the browser until the tab closes. When you use o
 site what kind of link it was, its server and the pattern of its file name, and puts similar links first the next time.
 The address itself is not kept, nothing is kept in private windows, and **Remembered sites** deletes it. For a video skipped with ✕,
 its number, or the path of the page and its place there, is kept until **Show again**. When the list opens or a page shows a video, the extension
-loads the playlists, and the first 64 KB of the files and subtitles in it, once, without cookies, to see what they are. It sends nothing anywhere
+loads the playlists, the first piece of those in MP4, and the first 64 KB of the files and subtitles in it, once, without cookies, to see what they are. It sends nothing anywhere
 else, except with **Send to a device** and **Add to watch list**: then the link goes, encrypted, to your own Drive.
 
 ## Development
