@@ -90,6 +90,8 @@ A click on the picture shows the account and **Sign out**. That forgets all of i
 ## What it does not do
 
 - Protected (DRM) videos and DASH streams are shown but cannot be played.
+- To save memory, a frame inside a page is only looked at once it loads a video. Torrents and links to YouTube videos in other frames
+  are not known to the right-click menu.
 - Some sites send picture and sound as two files. They are put into one link if both are MP4 and of the same length, as on
   Facebook and Bilibili. Others play alone: if the video on the page can be heard, its button
   does not offer the picture without the sound; the list shows it with a warning.

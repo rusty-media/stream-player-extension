@@ -48,6 +48,8 @@ let menu, chooseMenu, underMouse;
 let received;
 /** The scripts that were put into tabs, from the start on. */
 const injected = [];
+/** What a page has loaded, for each of its frames. */
+let frames = [];
 let inFront = true;
 let tokens = 0;
 globalThis.chrome = {
@@ -71,8 +73,13 @@ globalThis.chrome = {
   },
   windows: { getAll: async () => [{ focused: false }, { focused: inFront }] },
   scripting: {
-    executeScript: async ({ target, files }) => {
-      if (files) injected.push([target.tabId, files]);
+    executeScript: async ({ target, files, world }) => {
+      if (files) injected.push([target.tabId, target.allFrames ? "all" : target.frameIds, files]);
+      else if (target.allFrames) {
+        // Anything else would cost memory in every frame.
+        assert.equal(world, "MAIN");
+        return frames;
+      }
       return [];
     },
   },
@@ -685,7 +692,7 @@ test("a piece of a Facebook file is taken as the whole file, and one with only s
 });
 
 test("pages that are open already get the scripts when the extension is installed or updated", () => {
-  assert.deepEqual(injected.slice(0, 1), [[7, ["overlay.js", "menu.js"]]]);
+  assert.deepEqual(injected.slice(0, 1), [[7, [0], SCRIPTS]]);
   assert.ok(!injected.some(([id]) => id === 8));
 });
 
@@ -712,4 +719,37 @@ test("a page that loads picture and sound as two long files gets one link with b
   assert.deepEqual(streams.map((s) => [s.url, s.audio]), [[at("v"), at("a")]]);
   assert.ok(streams[0].link.includes(`&audio=${encodeURIComponent(at("a"))}`));
   cdn = {};
+});
+
+const SCRIPTS = ["overlay.js", "menu.js"];
+
+test("only the main page has the scripts from the start, and players of YouTube in other pages", () => {
+  const { content_scripts: all } = JSON.parse(readFileSync(new URL("../extension/manifest.json", import.meta.url)));
+  assert.deepEqual(all.map((c) => c.js), [SCRIPTS, SCRIPTS]);
+  assert.equal(all[0].all_frames, false);
+  assert.equal(all[1].all_frames, true);
+  assert.ok(all[1].matches.every((m) => /^https:\/\/\*\.youtube(-nocookie)?\.com\/embed\/\*$/.test(m)));
+});
+
+test("a frame gets the scripts when it loads a video, and only then", async () => {
+  injected.length = 0;
+  const load = (tabId, frameId, url, type = "application/vnd.apple.mpegurl") =>
+    received({ tabId, frameId, url, method: "GET", type: "xmlhttprequest", statusCode: 200, timeStamp: Date.now(), responseHeaders: [{ name: "content-type", value: type }] });
+  load(9, 0, "https://a.example/main.m3u8");
+  load(9, 3, "https://a.example/ads.json", "application/json");
+  load(9, 3, "https://a.example/en.vtt", "text/vtt");
+  load(9, 4, "https://a.example/film.m3u8");
+  load(9, 4, "https://a.example/other.m3u8");
+  await rest(700);
+  assert.deepEqual(injected, [[9, [4], SCRIPTS]]);
+});
+
+test("scanning again puts the scripts into the main page and frames with a video", async () => {
+  injected.length = 0;
+  const frame = (frameId, videos, links = []) => ({ frameId, result: { page: "https://a.example/", videos, links } });
+  frames = [frame(0, 0), frame(1, 0), frame(2, 1), frame(3, 0, [["https://a.example/x.m3u8", null]]), frame(4, 0, [["https://a.example/x.js", null]]), { frameId: 5, result: null }];
+  await ask({ type: "rescan", tab: 9 });
+  await rest(20);
+  assert.deepEqual(injected, [0, 2, 3].map((id) => [9, [id], SCRIPTS]));
+  frames = [];
 });

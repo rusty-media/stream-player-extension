@@ -1,6 +1,6 @@
 # Less memory with many tabs
 
-Status: waits for approval.
+Status: approved on 2026-12-25.
 
 ## Why
 
@@ -35,9 +35,9 @@ Not a goal: making the pages themselves smaller, putting tabs to sleep, or short
 ## Design
 
 - `manifest.json`: `all_frames` becomes `false`.
-- `background.js`: when a new video link, or a YouTube player inside another page, is noted for a frame other than the main one,
-  the scripts are put into that frame, together with the message that something changed. A frame that is not ready yet gets them with the next try;
-  scripts that are there already do nothing. Subtitles and interfaces alone are no reason.
+- Players of YouTube inside other pages always have a video: a second entry in `manifest.json` names their addresses.
+- `background.js`: when a video link is seen for a frame other than the main one, the scripts are put into that frame half a second later.
+  Scripts that are there already do nothing. Subtitles and interfaces alone are no reason.
 - **Scan again**, which also runs when the popup opens, reads the frames from inside the page (`world: "MAIN"`), as this needs no
   space of its own. Then only the main page and frames with a video get the scripts.
 - After an installation or update, open tabs get the scripts in the main page only. A video in a frame gets its button
@@ -45,7 +45,8 @@ Not a goal: making the pages themselves smaller, putting tabs to sleep, or short
 - The menu becomes grey when the pointer goes into a frame without scripts.
 - Cleaning up:
   - Scripts of an older version take away all that they listen to. Now `menu.js` never does, and `overlay.js` leaves three.
-  - `menu.js` and `overlay.js` let go of the elements under the pointer when it leaves the page.
+  - `menu.js` and `overlay.js` let go of the elements under the pointer when the page goes into the background. (Not when the pointer
+    leaves the page: it also does so for the right-click menu, which needs them.)
   - What is remembered of a Facebook page goes away with its tab.
 
 ## Checks
@@ -58,3 +59,8 @@ Not a goal: making the pages themselves smaller, putting tabs to sleep, or short
 
 30 tabs with 10 frames each: from about 60 MB to about 6 MB. This is calculated, not measured. If the pages themselves need the most, only fewer
 active tabs help.
+
+## Result
+
+Measured in the same way: the page with 40 frames needs 0.33 MB more than without the extension, and 0.34 MB after the popup was opened.
+After an update nothing of the old scripts listens any more, but the browser keeps about 0.2 MB for them in each open main page until it is loaded again.
