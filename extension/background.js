@@ -3,6 +3,7 @@
 
 import { classify, facebookFile, matchVideo, openLink, wholeSize, youtubePage } from "./links.js";
 import { describe, findVideos, forgetInspected, linkOf, markUsed, tabKey as key } from "./find.js";
+import { takeDownload, takeMagnet } from "./torrent.js";
 import { answers as sending, fromPopup, needsPopup } from "./send.js";
 
 const MAX_STREAMS = 40;
@@ -88,6 +89,8 @@ chrome.tabs.onUpdated.addListener((tab, { url }) => {
 
 chrome.tabs.onRemoved.addListener((tab) => enqueue(() => chrome.storage.session.remove(key(tab))));
 
+chrome.downloads.onDeterminingFilename.addListener(takeDownload);
+
 /** Runs in every frame of a page: what it has loaded so far. */
 function loadedLinks() {
   const videos = [...document.querySelectorAll("video")].map((v) => [v.currentSrc, null]);
@@ -111,7 +114,7 @@ async function rescan(tab) {
       if (kind) await note(tab, { url, kind, size: null, at, frame });
     }
   }
-  await chrome.scripting.executeScript({ target, files: ["overlay.js"] }).catch(() => {});
+  await chrome.scripting.executeScript({ target, files: ["overlay.js", "magnet.js"] }).catch(() => {});
   tell(tab);
 }
 
@@ -153,6 +156,7 @@ const answers = {
   async opened({ tab }, sender) {
     pauseWhenOpened(sender.tab?.id ?? tab).catch(() => {});
   },
+  magnet: ({ link }, { tab }) => takeMagnet(link, tab.id),
   copied: ({ stream }, { tab }) => markUsed(tab, stream, "copy"),
   async open({ stream, link }, { tab }) {
     await chrome.tabs.update(tab.id, { url: openLink(link) });

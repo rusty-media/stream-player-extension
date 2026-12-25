@@ -54,6 +54,7 @@ globalThis.chrome = {
     update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
     sendMessage: async (id, { type }) => void (type === "pause" && told.push([id, type])),
   },
+  downloads: { onDeterminingFilename: event() },
   windows: { getAll: async () => [{ focused: false }, { focused: inFront }] },
   scripting: { executeScript: async () => [] },
   storage: { session: area(), local: area() },

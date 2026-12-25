@@ -1,5 +1,6 @@
 import { likeness, openLink, scanCommand, siteOf } from "./links.js";
 import { describe, findVideos, markUsed, SITE, sites, tabKey, usedLinks } from "./find.js";
+import { TORRENTS, torrentSettings } from "./torrent.js";
 
 const t = (name, ...values) => chrome.i18n.getMessage(name, values.map(String));
 const $ = (id) => document.getElementById(id);
@@ -328,5 +329,20 @@ if (apis.length) {
   }
 }
 
+async function showTorrents() {
+  const box = $("torrents");
+  box.querySelector("summary").textContent = t("torrents");
+  box.querySelector("p").textContent = t("torrentsHint");
+  const settings = await torrentSettings();
+  for (const input of box.querySelectorAll("input")) {
+    input.nextElementSibling.textContent = t(`torrents_${input.name}`);
+    input.checked = settings[input.name];
+    input.addEventListener("change", async () => {
+      await chrome.storage.local.set({ [TORRENTS]: { ...(await torrentSettings()), [input.name]: input.checked } });
+    });
+  }
+}
+
+await showTorrents();
 await showSites();
 await showSkipped();

@@ -229,5 +229,17 @@
   },
   "goOnInPopup": {
     "message": "Tiếp tục trong popup của tiện ích: nếu nó chưa mở, hãy bấm vào biểu tượng."
+  },
+  "torrents": {
+    "message": "Torrent"
+  },
+  "torrents_files": {
+    "message": "Mở file torrent trong app thay vì tải về"
+  },
+  "torrents_magnets": {
+    "message": "Cả link magnet và torrent phải đăng nhập mới tải được"
+  },
+  "torrentsHint": {
+    "message": "Link magnet cần bản app nhận được link này từ trình duyệt. Nếu app báo “This link does not contain a web address”, hãy tắt mục này."
   }
 }

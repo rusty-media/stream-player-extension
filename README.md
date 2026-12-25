@@ -46,6 +46,20 @@ On Facebook the link of the video is read from the page. If the page does not co
 Facebook sends apart, are put into one link that the app joins. **Scan again** looks at the page anew without loading
 it again, also for videos from before the extension was installed.
 
+## Torrents
+
+When the browser is about to download a torrent file, from a link or a button, the extension opens it in Stream Player instead. It loads the
+file once without cookies, as the app does, to see whether the app can get it. If not, the download goes on as always.
+
+Under **Torrents** in the popup this can be switched off, and **Also magnet links, and torrents behind a sign-in** switched on:
+
+- A click on a magnet link then goes to Stream Player, and not to the program that the system has for them. Hold Shift, Alt, Ctrl or Cmd to
+  click as usual. Links that a page opens by itself are not caught.
+- A torrent that needs your sign-in, or whose address does not end in `.torrent`, is loaded with your cookies and becomes a magnet link. Torrents
+  of private trackers are left alone, as those do not allow it.
+
+This needs a version of the app that takes magnet links from the browser. Version 0.3.0 does not yet, so it is off at first.
+
 ## Send
 
 There is no server in between: the link goes through your own Google Drive, into a hidden folder that belongs to Stream Player.

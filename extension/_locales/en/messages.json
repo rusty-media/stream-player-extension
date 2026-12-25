@@ -229,5 +229,17 @@
   },
   "goOnInPopup": {
     "message": "Go on in the popup of the extension: click its icon if it is not open."
+  },
+  "torrents": {
+    "message": "Torrents"
+  },
+  "torrents_files": {
+    "message": "Open torrent files in the app instead of downloading them"
+  },
+  "torrents_magnets": {
+    "message": "Also magnet links, and torrents behind a sign-in"
+  },
+  "torrentsHint": {
+    "message": "Magnet links need a version of the app that takes them from the browser. If the app says that the link does not contain a web address, switch this off."
   }
 }
