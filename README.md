@@ -64,10 +64,10 @@ It works in Microsoft Edge and Chrome.
 
 1. Turn on sync in the app: **Settings**, **Account**. It needs a version of the app that receives links.
 2. Choose **Send to a device** in the extension and sign in with the same Google account. Or sign in first, with the
-   picture at the bottom of the popup. The window of Google closes the popup; if it does not come back, open it again.
+   picture at the top of the popup. The window of Google closes the popup; if it does not come back, open it again.
 3. Enter the sync code once. The app shows it under **Settings**, **Account**, **Show sync code**. The link is sent then.
 
-The arrow beside the button chooses another device. Devices are offered if they used sync in the last 30 days. A link opens
+After that, **Send to** opens the list of your devices, and a click on one of them sends the link. Devices are offered if they used sync in the last 30 days. A link opens
 within seconds, or when the app is started next; after 7 days it is deleted unread.
 
 **Add to watch list** needs the same sign-in and code, but no device: the link stays until you remove it in the app. The
@@ -85,7 +85,7 @@ What goes where:
 - Pages get none of this. The button on a video is a script of the extension beside the page: it only gets the names of the devices, when you open
   its menu, and only says which video is meant. The extension makes the link itself, and only for videos.
 
-**Sign out** forgets all of it in this browser. It does not delete what is in Drive, and other devices stay signed in.
+A click on the picture shows the account and **Sign out**. That forgets all of it in this browser. It does not delete what is in Drive, and other devices stay signed in.
 
 ## What it does not do
 

@@ -131,9 +131,6 @@
   "sendTo": {
     "message": "Gửi tới $1"
   },
-  "otherDevice": {
-    "message": "Chọn thiết bị khác"
-  },
   "lookAgain": {
     "message": "Tìm lại"
   },
@@ -235,5 +232,8 @@
   },
   "nothingHere": {
     "message": "Không có gì ở đây để mở bằng Stream Player."
+  },
+  "sendToWhich": {
+    "message": "Gửi tới"
   }
 }
