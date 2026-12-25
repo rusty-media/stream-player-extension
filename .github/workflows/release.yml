@@ -1,0 +1,128 @@
+# Started by hand: makes a draft of a release of main on GitHub, and sends it to the Chrome Web Store. See docs/release.md.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: Also send it to the Chrome Web Store
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Only main, and each version once
+        id: version
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Choose the branch main, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+          VERSION="$(jq -r .version extension/manifest.json)"
+          # The same commit may run again, for example to send it to the store later.
+          TAGGED="$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}" || true)"
+          if [ -n "$TAGGED" ] && [ "$TAGGED" != "$GITHUB_SHA" ]; then
+            echo "::error::v$VERSION is released already. Raise the version in extension/manifest.json"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node --test test/*.test.mjs
+      - run: scripts/package.sh && scripts/package.sh --store
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/*.zip
+          if-no-files-found: error
+
+  github:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Make the draft, or bring it up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          ZIP="dist/stream-player-extension-$VERSION.zip"
+          # Empty if there is none yet.
+          DRAFT="$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"v$VERSION\") | .isDraft")"
+          case "$DRAFT" in
+            "")
+              gh release create "v$VERSION" "$ZIP" --draft --target "$GITHUB_SHA" --generate-notes --title "Stream Player Link Finder $VERSION"
+              ;;
+            true)
+              # Keeps the text, as somebody may have changed it.
+              gh release edit "v$VERSION" --draft --target "$GITHUB_SHA"
+              gh release upload "v$VERSION" "$ZIP" --clobber
+              ;;
+            *)
+              echo "::notice::v$VERSION is published already and stays as it is"
+              ;;
+          esac
+
+  store:
+    needs: package
+    # Until docs/release.md is done, there are only drafts on GitHub.
+    if: inputs.store && vars.CWS_ITEM_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Waits for the approval that is set there.
+    environment:
+      name: production
+      url: https://chromewebstore.google.com/detail/${{ vars.CWS_ITEM_ID }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      # A token for some minutes, so there is no key to keep.
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.CWS_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+      - run: node scripts/publish-store.mjs "dist/stream-player-extension-${VERSION}-store.zip"
+        env:
+          CWS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          VERSION: ${{ needs.package.outputs.version }}
