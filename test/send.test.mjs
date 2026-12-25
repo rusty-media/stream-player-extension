@@ -40,16 +40,16 @@ function area() {
 }
 
 /** Each window or silent try of Google, and what it answers. */
-let flows, google;
+let flows, google, popups, openPopups;
 let tokens = 0;
 globalThis.chrome = {
-  action: { setBadgeText: async () => {}, setBadgeBackgroundColor() {} },
+  action: { setBadgeText: async () => {}, setBadgeBackgroundColor() {}, openPopup: async () => void popups++ },
   webRequest: { onBeforeRequest: event(), onHeadersReceived: event() },
   tabs: { onUpdated: event(), onRemoved: event(), sendMessage: async () => {} },
   scripting: { executeScript: async () => [] },
   storage: { session: area(), local: area() },
   i18n: { getMessage: (name) => name, getUILanguage: () => "en" },
-  runtime: { id: ID, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
+  runtime: { id: ID, getContexts: async () => openPopups, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
   identity: {
     getRedirectURL: () => HOME,
     async launchWebAuthFlow(details) {
@@ -91,15 +91,20 @@ globalThis.indexedDB = {
 
 // ---- the pretended Drive ----
 
-let files, requests, refuse, now;
+let files, requests, refuse, now, photo, photoType;
 const reply = (status, body, headers = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
 globalThis.fetch = async (address, { method = "GET", headers = {}, body } = {}) => {
   const url = new URL(address);
+  if (url.hostname === "cdn.example") return reply(404, "");
+  if (url.hostname === "lh3.googleusercontent.com") {
+    assert.equal(headers.Authorization, undefined);
+    return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": photoType } });
+  }
   requests.push({ method, url, headers, body });
   assert.equal(url.origin, "https://www.googleapis.com");
   const refused = refuse?.({ method, url, token: headers.Authorization });
   if (refused) return refused;
-  if (url.pathname === "/drive/v3/about") return reply(200, { user: { emailAddress: "me@example.com" } });
+  if (url.pathname === "/drive/v3/about") return reply(200, { user: { emailAddress: "me@example.com", photoLink: photo } });
   if (method === "POST") {
     const [about, data] = body.split(/\r\n--[^\r]*\r\n/).map((part) => part.split("\r\n\r\n")[1]);
     const { name, parents } = JSON.parse(about);
@@ -141,6 +146,7 @@ beforeEach(async () => {
   chrome.storage.local.data.clear();
   kept.clear();
   [files, requests, flows, refuse, google, now] = [[], [], [], null, yes, Date.now()];
+  [popups, openPopups, photo, photoType] = [0, [], "https://lh3.googleusercontent.com/a/me=s64", "image/png"];
   errors.length = 0;
   await add("set", "stream-player", { age: DAY });
   await device("0a1b", "MacBook");
@@ -152,6 +158,7 @@ async function ready() {
   await ask({ type: "sendCode", code: CODE });
   requests.length = flows.length = 0;
   files = files.filter((f) => !f.name.startsWith("link-"));
+  popups = 0;
 }
 
 // ---- tests ----
@@ -430,6 +437,97 @@ test("only the popup may ask", async () => {
   }
   assert.equal(requests.length + links().length, 0);
   assert.equal((await ask({ type: "sendState" }, { id: ID, url: `${url}#scanned` })).ready, true);
+});
+
+// ---- the account in the popup ----
+
+test("the sign-in button works before there is a link, and leads to the code", async () => {
+  let state = await ask({ type: "sendSignIn" });
+  assert.deepEqual([state.ask, state.account, state.ready], ["code", "me@example.com", false]);
+  state = await ask({ type: "sendCode", code: CODE });
+  assert.deepEqual([state.ready, state.result, state.ask, links().length], [true, null, null, 0]);
+});
+
+test("keeps the picture of the account until signing out", async () => {
+  assert.equal((await ask({ type: "sendSignIn" })).photo, "data:image/png;base64,AQID");
+  assert.equal((await ask({ type: "sendForget" })).photo, null);
+});
+
+test("works without a picture, and takes none from elsewhere or of another kind", async () => {
+  for (const [link, type] of [[undefined, "image/png"], ["https://evil.example/a.png", "image/png"], ["http://lh3.googleusercontent.com/a", "image/png"], ["https://lh3.googleusercontent.com/a", "image/svg+xml"]]) {
+    [photo, photoType] = [link, type];
+    const state = await ask({ type: "sendSignIn" });
+    assert.deepEqual([state.account, state.photo], ["me@example.com", null]);
+    await ask({ type: "sendForget" });
+  }
+});
+
+test("the popup comes back when it was closed and something is to be done there", async () => {
+  await ask({ type: "sendSignIn" });
+  assert.equal(popups, 1);
+  openPopups = [{}];
+  await ask({ type: "sendCode", code: "x" });
+  assert.equal(popups, 1);
+  openPopups = [];
+  await ask({ type: "sendCode", code: CODE });
+  assert.equal(popups, 1);
+});
+
+// ---- the menu on a video ----
+
+const PAGE = { id: ID, url: TAB.url, tab: TAB, frameId: 0 };
+const fromVideo = (more) => ask({ type: "videoSend", url: STREAM.url, ...more }, PAGE);
+const noted = () =>
+  chrome.storage.session.set({ "tab-7": { streams: [{ url: STREAM.url, kind: "hls", size: null, at: 1, frame: 0 }], apis: [], subtitles: [] } });
+
+test("the menu gets the names of the devices and nothing else", async () => {
+  assert.deepEqual(await ask({ type: "videoDevices" }, PAGE), { devices: [], to: null });
+  assert.equal(requests.length + flows.length, 0);
+  await ready();
+  assert.deepEqual(await ask({ type: "videoDevices" }, PAGE), { devices: [{ id: "0a1b", name: "MacBook" }], to: "0a1b" });
+});
+
+test("sends the video of the menu to the chosen device", async () => {
+  await device("2c3d", "Windows PC");
+  await ready();
+  await noted();
+  assert.deepEqual(await fromVideo({ to: "2c3d" }), { to: "Windows PC", later: false, popup: false });
+  assert.deepEqual(await opened(links()[0]), { to: "2c3d", link: LINK });
+  assert.equal(popups, 0);
+  assert.deepEqual(await fromVideo({ later: true }), { to: null, later: true, popup: false });
+  assert.deepEqual(await opened(listed()[0]), { link: LINK });
+});
+
+test("the menu only sends videos, whatever link the message has", async () => {
+  await ready();
+  await noted();
+  for (const url of ["https://site.example/logout", "file:///v.mp4", "javascript:v.mp4", "https://www.youtube.com/watch?v=short", "stream-player://x", undefined]) {
+    assert.equal(await fromVideo({ url, link: "https://evil.example/v.mp4", stream: STREAM }), null);
+  }
+  assert.equal(links().length + requests.length, 0);
+  // The address of a video file, as `matchVideo` takes it from the video itself.
+  assert.equal((await fromVideo({ url: "https://site.example/v.mp4", link: "https://evil.example/" })).to, "MacBook");
+  assert.equal((await opened(links()[0])).link, "https://site.example/v.mp4#stream-player&title=Film");
+  // Previews on YouTube are not among them, but their address is that of a video.
+  assert.equal((await fromVideo({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })).to, "MacBook");
+});
+
+test("from the menu, the code is asked for in the popup, and the page learns only that", async () => {
+  await noted();
+  assert.deepEqual(await fromVideo({}), { to: null, later: false, popup: true });
+  assert.equal(popups, 1);
+  assert.equal((await ask({ type: "sendCode", code: CODE })).result.to, "MacBook");
+  files = [];
+  assert.deepEqual(await fromVideo({}), { to: null, later: false, popup: true });
+  assert.equal(popups, 2);
+});
+
+test("only scripts in pages may use the messages of the menu", async () => {
+  await ready();
+  for (const sender of [POPUP, { ...PAGE, id: "other" }, { ...PAGE, tab: undefined }]) {
+    assert.equal(await ask({ type: "videoDevices" }, sender), "refused");
+    assert.equal(await ask({ type: "videoSend", url: STREAM.url }, sender), "refused");
+  }
 });
 
 test("the manifest has the ID that Google knows, and no secret is in the extension", async () => {

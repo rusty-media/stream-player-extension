@@ -96,6 +96,24 @@ function sendButtons(stream, line) {
   return { group, list, later };
 }
 
+const PERSON = "M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z";
+
+/** The picture of the account, else its first letter, else a person. */
+function face({ photo, account }) {
+  if (photo) {
+    const image = node("img");
+    image.src = photo;
+    image.alt = "";
+    return image;
+  }
+  if (account) return document.createTextNode(account[0].toUpperCase());
+  const [svg, path] = ["svg", "path"].map((name) => document.createElementNS("http://www.w3.org/2000/svg", name));
+  svg.setAttribute("viewBox", "0 0 24 24");
+  path.setAttribute("d", PERSON);
+  svg.append(path);
+  return svg;
+}
+
 /** Shows what the background said last; null if it did not answer. */
 async function showSending(state) {
   sending = state ?? { ready: false, account: null, devices: [], to: null, ask: null, busy: false, result: { error: "other" } };
@@ -125,9 +143,14 @@ async function showSending(state) {
   $("waitingFor").replaceChildren(...(waiting === "device" ? deviceButtons((id) => ask("sendLink", { to: id })) : []));
   $("send").hidden = !text.textContent && !waiting;
 
-  $("account").hidden = account === null && !ready;
-  $("account").querySelector("span").textContent = $("account").querySelector("span").title = t("account", account || "Google");
-  $("account").querySelector("button").disabled = busy;
+  $("avatar").replaceChildren(face(sending));
+  $("who").textContent = account === null ? t("signIn") : t("account", account || "Google");
+  $("signIn").title = $("who").textContent;
+  // Signed in but without the code, it goes on from there.
+  $("signIn").disabled = busy || ready;
+  $("signIn").classList.toggle("in", ready);
+  $("signOut").hidden = account === null && !ready;
+  $("signOut").disabled = busy;
 
   if (!done) return;
   const used = await usedLinks();
@@ -145,8 +168,9 @@ async function prepareSending() {
     event.preventDefault();
     if ($("code").value.trim()) ask("sendCode", { code: $("code").value });
   });
-  $("account").querySelector("button").textContent = t("signOut");
-  $("account").querySelector("button").addEventListener("click", () => ask("sendForget"));
+  $("signIn").addEventListener("click", () => ask("sendSignIn"));
+  $("signOut").textContent = t("signOut");
+  $("signOut").addEventListener("click", () => ask("sendForget"));
   // This may be a popup that was opened again while the link was on its way.
   chrome.storage.session.onChanged.addListener(async (changes) => {
     if (changes.sendResult) showSending(await chrome.runtime.sendMessage({ type: "sendState" }));

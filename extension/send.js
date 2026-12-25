@@ -29,10 +29,11 @@ let looking = Promise.resolve();
 
 /** Everything that the popup shows. Asks nobody. */
 async function state() {
-  const { account, key, devices: found = [], last } = await kept();
+  const { account, photo, key, devices: found = [], last } = await kept();
   return {
     ready: Boolean(key),
     account: account ?? null,
+    photo: photo ?? null,
     devices: found,
     to: chosen(found, last),
     ask: (await read(WAITING))?.for ?? null,
@@ -148,6 +149,19 @@ async function enterCode(text) {
   needDevices(await refresh(drive));
 }
 
+/** Whether something is to be done or read in the popup. */
+export const needsPopup = ({ ask, busy, result }) => Boolean(ask || busy || result?.error);
+
+/** The window of Google closes the popup. It comes back if it is needed. */
+async function popupIfNeeded(state) {
+  try {
+    if (needsPopup(state) && !(await chrome.runtime.getContexts({ contextTypes: ["POPUP"] })).length) await chrome.action.openPopup();
+  } catch {
+    // Not in every version of the browser, and only while its window is in front. The user can open it.
+  }
+  return state;
+}
+
 export const answers = {
   /** With `fresh` it also looks for new devices, if that is possible without a window. */
   async sendState({ fresh }) {
@@ -157,15 +171,15 @@ export const answers = {
     }
     return state();
   },
-  sendSignIn: () => run(() => orAskForCode({}, () => refresh(new Drive(true)).then(needDevices))),
-  sendCode: ({ code }) => run(() => enterCode(code)),
+  sendSignIn: () => run(() => orAskForCode({}, () => refresh(new Drive(true)).then(needDevices))).then(popupIfNeeded),
+  sendCode: ({ code }) => run(() => enterCode(code)).then(popupIfNeeded),
   /** To the device `to`, or with `later` into the watch list. Without `link` it is the one that waits, now that the user has chosen a device. */
   sendLink: ({ link, stream, tab, to, later }) =>
     run(async () => {
       const job = link ? { link, stream, tab, to, later } : { ...(await read(WAITING)), to };
       if (!job.link) throw new SendError("other");
       return orAskForCode(job, () => send(new Drive(true), job));
-    }),
+    }).then(popupIfNeeded),
   sendForget: () =>
     run(async () => {
       await forget();

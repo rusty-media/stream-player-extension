@@ -220,5 +220,14 @@
   },
   "listedAt": {
     "message": "✓ Added to the watch list at $1"
+  },
+  "signIn": {
+    "message": "Sign in with Google to send links"
+  },
+  "sendMenu": {
+    "message": "Send to a device"
+  },
+  "goOnInPopup": {
+    "message": "Go on in the popup of the extension: click its icon if it is not open."
   }
 }

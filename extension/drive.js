@@ -13,7 +13,7 @@ const PATIENCE = 20000;
 // ---- what is kept ----
 
 // In IndexedDB, as only that can hold a key that cannot be exported, and as scripts in pages could read
-// `storage.local`. Names: "account", "key", "devices", "last".
+// `storage.local`. Names: "account", "photo", "key", "devices", "last".
 const STORE = "kept";
 
 function database() {
@@ -103,18 +103,10 @@ export class Drive {
     }
     if (!this.interactive) throw new SendError("signedOut");
     const value = await ask(true, account);
-    await keep("account", await this.address(value));
+    const { address, photo } = await profile(value);
+    await keep("account", address);
+    await keep("photo", photo);
     return value;
-  }
-
-  /** To show which account it is, and to renew the sign-in for the same one. "" if Google does not tell. */
-  async address(token) {
-    try {
-      const answer = await request("/drive/v3/about?fields=user(emailAddress)", {}, token);
-      return (await answer.json()).user.emailAddress ?? "";
-    } catch {
-      return "";
-    }
   }
 
   async call(path, options) {
@@ -163,6 +155,34 @@ export class Drive {
     ];
     const headers = { "Content-Type": `multipart/related; boundary=${edge}` };
     await this.call("/upload/drive/v3/files?uploadType=multipart&fields=id", { method: "POST", headers, body: parts.join("\r\n") });
+  }
+}
+
+/** To show which account it is, and to renew the sign-in for the same one. "" and null if Google does not tell. */
+async function profile(token) {
+  try {
+    const answer = await request("/drive/v3/about?fields=user(emailAddress,photoLink)", {}, token);
+    const { emailAddress, photoLink } = (await answer.json()).user;
+    return { address: emailAddress ?? "", photo: await picture(photoLink) };
+  } catch {
+    return { address: "", photo: null };
+  }
+}
+
+const MAX_PICTURE = 200000;
+
+/** The picture itself, so that the popup need not ask Google for it each time. */
+async function picture(link) {
+  try {
+    const { protocol, hostname } = new URL(link);
+    if (protocol !== "https:" || !hostname.endsWith(".googleusercontent.com")) return null;
+    const answer = await fetch(link, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(5000) });
+    const kind = /^image\/(png|jpeg|webp|gif)\b/.exec(answer.headers.get("content-type") ?? "")?.[0];
+    const bytes = new Uint8Array(await answer.arrayBuffer());
+    if (!answer.ok || !kind || bytes.length > MAX_PICTURE) return null;
+    return `data:${kind};base64,${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`;
+  } catch {
+    return null;
   }
 }
 

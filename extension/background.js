@@ -3,7 +3,7 @@
 
 import { classify, facebookFile, matchVideo, openLink, wholeSize, youtubePage } from "./links.js";
 import { describe, findVideos, forgetInspected, linkOf, markUsed, tabKey as key } from "./find.js";
-import { answers as sending, fromPopup } from "./send.js";
+import { answers as sending, fromPopup, needsPopup } from "./send.js";
 
 const MAX_STREAMS = 40;
 const MAX_APIS = 40;
@@ -139,11 +139,42 @@ const answers = {
   },
 };
 
+/** What `match` also takes for a video, though it was not seen on its way: a page of YouTube or a video file. */
+function videoAt(url) {
+  if (!/^https?:/.test(url ?? "")) return null;
+  if (youtubePage(url)) return { url: youtubePage(url), kind: "youtube" };
+  return classify({ url }) === "file" ? { url, kind: "file" } : null;
+}
+
+/** For the menu on a video. A page never gets more than the names of the devices, and only an address of a video is sent. */
+const videoMenu = {
+  async videoDevices() {
+    const { devices, to } = await sending.sendState({});
+    // For the next time.
+    sending.sendState({ fresh: true }).catch(() => {});
+    return { devices: devices.map(({ id, name }) => ({ id, name })), to: to?.id ?? null };
+  },
+  async videoSend({ url, to, later }, { tab }) {
+    const { streams } = await findVideos(tab);
+    const stream = streams.find((s) => s.url === url) ?? videoAt(url);
+    if (!stream) return null;
+    const { id, url: page, title, incognito } = tab;
+    const link = stream.link ?? linkOf(stream, title);
+    const state = await sending.sendLink({ link, stream, tab: { id, url: page, title, incognito }, to, later });
+    const popup = needsPopup(state);
+    return { to: (!popup && state.result?.to) || null, later: Boolean(!popup && state.result?.later), popup };
+  },
+};
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (Object.hasOwn(sending, message.type)) {
-    if (!fromPopup(sender)) return false;
+  for (const [some, allowed] of [
+    [sending, fromPopup(sender)],
+    [videoMenu, sender.id === chrome.runtime.id && Boolean(sender.tab)],
+  ]) {
+    if (!Object.hasOwn(some, message.type)) continue;
+    if (!allowed) return false;
     // Not into the log: the error may tell something about the link.
-    sending[message.type](message).then(reply, () => reply(null));
+    some[message.type](message, sender).then(reply, () => reply(null));
     return true;
   }
   const work = answers[message.type];

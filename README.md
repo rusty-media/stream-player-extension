@@ -34,7 +34,8 @@ For YouTube, also when it is part of another page, the link is that of the video
 captions from there.
 
 **On the page:** each video whose link is known has its own button with **Open in app** and **Copy**. It hides while the
-video plays and the pointer rests. ✕ is for a video that was taken for the wrong one: the button does not come back there.
+video plays and the pointer rests. **⋮** opens a menu to send this video to a device
+or to add it to the watch list. ✕ is for a video that was taken for the wrong one: the button does not come back there.
 **Skipped videos** in the list brings it back.
 
 **Open in app** uses links that begin with `stream-player://`. On macOS they work once a `Stream Player.app`
@@ -50,8 +51,8 @@ There is no server in between: the link goes through your own Google Drive, into
 It works in Microsoft Edge and Chrome.
 
 1. Turn on sync in the app: **Settings**, **Account**. It needs a version of the app that receives links.
-2. Choose **Send to a device** in the extension and sign in with the same Google account. The window of Google closes the popup; open
-   it again afterwards.
+2. Choose **Send to a device** in the extension and sign in with the same Google account. Or sign in first, with the
+   picture at the bottom of the popup. The window of Google closes the popup; if it does not come back, open it again.
 3. Enter the sync code once. The app shows it under **Settings**, **Account**, **Show sync code**. The link is sent then.
 
 The arrow beside the button chooses another device. Devices are offered if they used sync in the last 30 days. A link opens
@@ -65,11 +66,12 @@ What goes where:
 - **To your Drive:** the link with its title and subtitles, and the device it is for, encrypted with a key made from the code (AES-256-GCM).
   Google sees the number, names, sizes and times of these files, but not what is in them.
 - **To Google:** the sign-in. The extension only gets access to the hidden folder, not to your other files. It asks for your
-  e-mail address, to show which account it is and to renew the sign-in for the same one.
-- **In the browser:** the key, in a form that cannot be exported; the names of your devices, the one chosen last, and the e-mail address. The code
+  e-mail address and picture, to show which account it is and to renew the sign-in for the same one.
+- **In the browser:** the key, in a form that cannot be exported; the names of your devices, the one chosen last, the e-mail address and the picture. The code
   itself is not kept. The access to Drive is only in the memory of the browser and ends after an hour. Then it is renewed, which may
   open the window of Google again.
-- Pages never get any of this, and cannot make the extension send.
+- Pages get none of this. The button on a video is a script of the extension beside the page: it only gets the names of the devices, when you open
+  its menu, and only says which video is meant. The extension makes the link itself, and only for videos.
 
 **Sign out** forgets all of it in this browser. It does not delete what is in Drive, and other devices stay signed in.
 

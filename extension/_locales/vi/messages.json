@@ -220,5 +220,14 @@
   },
   "listedAt": {
     "message": "✓ Đã thêm vào danh sách chờ lúc $1"
+  },
+  "signIn": {
+    "message": "Đăng nhập Google để gửi link"
+  },
+  "sendMenu": {
+    "message": "Gửi tới thiết bị"
+  },
+  "goOnInPopup": {
+    "message": "Tiếp tục trong popup của tiện ích: nếu nó chưa mở, hãy bấm vào biểu tượng."
   }
 }
