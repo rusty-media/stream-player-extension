@@ -9,6 +9,17 @@
       <h1 id="title"></h1>
       <button id="rescan"></button>
     </header>
+    <section id="send" hidden>
+      <p id="sendText" role="status"></p>
+      <form id="codeForm" hidden>
+        <label for="code"></label>
+        <div class="actions">
+          <input id="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-…" />
+          <button class="main"></button>
+        </div>
+      </form>
+      <div id="waitingFor" class="devices"></div>
+    </section>
     <main id="streams"></main>
     <p id="hint" hidden></p>
     <details id="subtitles" hidden>
@@ -27,6 +38,13 @@
       <summary></summary>
       <div></div>
     </details>
+    <div id="account">
+      <button id="signIn">
+        <span id="avatar" aria-hidden="true"></span>
+        <span id="who" class="short"></span>
+      </button>
+      <button id="signOut"></button>
+    </div>
     <p id="status" role="status"></p>
     <script type="module" src="popup.js"></script>
   </body>

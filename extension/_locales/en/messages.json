@@ -124,5 +124,116 @@
   },
   "videos": {
     "message": "$1 videos"
+  },
+  "send": {
+    "message": "Send to a device"
+  },
+  "sendTo": {
+    "message": "Send to $1"
+  },
+  "otherDevice": {
+    "message": "Choose another device"
+  },
+  "lookAgain": {
+    "message": "Look again"
+  },
+  "sendBusy": {
+    "message": "One moment… If a window of Google is open, sign in there."
+  },
+  "sent": {
+    "message": "✓ Sent to $1. It opens there in a few seconds, or when Stream Player is started."
+  },
+  "sentAt": {
+    "message": "✓ Sent to $1 at $2"
+  },
+  "chooseDevice": {
+    "message": "Which device is it for?"
+  },
+  "enterCode": {
+    "message": "Enter the sync code. The app shows it under Settings, Account, Show sync code. It is asked for once in this browser."
+  },
+  "codeDone": {
+    "message": "Continue"
+  },
+  "account": {
+    "message": "Signed in: $1"
+  },
+  "signOut": {
+    "message": "Sign out"
+  },
+  "error_other": {
+    "message": "That did not work. Try again."
+  },
+  "error_offline": {
+    "message": "Google cannot be reached. Try again in a moment."
+  },
+  "error_closed": {
+    "message": "The window of Google was closed before the sign-in was done."
+  },
+  "error_denied": {
+    "message": "Google was not allowed to give access, so nothing can be sent."
+  },
+  "error_answer": {
+    "message": "The answer of Google does not fit this sign-in. Try again."
+  },
+  "error_noScope": {
+    "message": "Access to the folder of the app was not allowed. Send again and tick it in the window of Google."
+  },
+  "error_signedOut": {
+    "message": "Google does not accept the sign-in any more. Send again to sign in."
+  },
+  "error_noSet": {
+    "message": "Sync is not on in this Google account. Turn it on in the app first: Settings, Account. If it is on there, sign out below and choose the other account."
+  },
+  "error_noDevices": {
+    "message": "No device used sync in the last 30 days. Open Stream Player there, then try again."
+  },
+  "error_deviceGone": {
+    "message": "This device is not there any more. Choose another one."
+  },
+  "error_badCode": {
+    "message": "There is a typing error in the code."
+  },
+  "error_wrongCode": {
+    "message": "This is not the code of the synced data in this Google account."
+  },
+  "error_newer": {
+    "message": "The app uses a newer format. Update this extension."
+  },
+  "error_damaged": {
+    "message": "The synced data in Drive cannot be read."
+  },
+  "error_full": {
+    "message": "The Google storage is full, so nothing can be sent."
+  },
+  "error_rate": {
+    "message": "Too many requests to Google. Try again in a minute."
+  },
+  "error_tooLarge": {
+    "message": "The link with its subtitles is too long to be sent. Use Copy link."
+  },
+  "later": {
+    "message": "Add to watch list"
+  },
+  "listed": {
+    "message": "✓ In your watch list, for all your devices."
+  },
+  "listedAt": {
+    "message": "✓ Added to the watch list at $1"
+  },
+  "signIn": {
+    "message": "Sign in with Google to send links"
+  },
+  "sendMenu": {
+    "message": "Send to a device"
+  },
+  "goOnInPopup": {
+    "message": "Go on in the popup of the extension: click its icon if it is not open."
+  },
+  "openTorrent": {
+    "message": "Open in Stream Player"
+  },
+  "noTorrent": {
+    "message": "No torrent was found here."
   }
 }

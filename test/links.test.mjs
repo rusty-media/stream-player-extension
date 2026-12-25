@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import {
+  playlistInit,
+  playlistTracks,
   appLink,
   classify,
   facebookFile,
@@ -228,4 +230,57 @@ test("an address cannot break out of the command", () => {
   const url = "https://a.test/?a='; echo hacked; '$(id)`id`";
   const quoted = scanCommand(url).split(" -- ")[1];
   assert.equal(execFileSync("sh", ["-c", `printf %s ${quoted}`]).toString(), url);
+});
+
+const APART = `#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="far",NAME="en",URI="audio/en.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="in",NAME="en"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="en",URI="en.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1920x1080,CODECS="avc1.64,mp4a.40.2",AUDIO="far"
+video/1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="in"
+video/360.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1
+video/240.m3u8
+`;
+
+test("knows which playlists of a master have only the picture or only the sound", () => {
+  assert.deepEqual(playlistTracks(APART, "https://a.test/x/master.m3u8"), {
+    silent: ["https://a.test/x/video/1080.m3u8"],
+    sounds: ["https://a.test/x/audio/en.m3u8"],
+  });
+  assert.deepEqual(playlistTracks("#EXTM3U\n#EXTINF:4,\na.ts", "https://a.test/"), { silent: [], sounds: [] });
+});
+
+test("finds the start of a playlist, which names its tracks", () => {
+  assert.equal(playlistInit('#EXTM3U\n#EXT-X-MAP:URI="init.mp4",BYTERANGE="800@0"\n#EXTINF:4,\na.m4s', "https://a.test/v/i.m3u8"), "https://a.test/v/init.mp4");
+  assert.equal(playlistInit("#EXTM3U\n#EXTINF:4,\na.ts", "https://a.test/v/i.m3u8"), null);
+});
+
+const hls = (url, info) => ({ kind: "hls", url: `https://a.test/${url}`, at: 1, info: { master: false, drm: false, live: false, seconds: 600, ...info } });
+const silent = hls("1080.m3u8", { audio: false, video: true });
+const sound = hls("en.m3u8", { audio: true, video: false });
+const master = hls("master.m3u8", { master: true, seconds: undefined });
+const film = { src: "blob:x", duration: 600, main: true };
+
+test("does not take a playlist without sound for the video, also if only its length fits", () => {
+  assert.equal(matchVideo(film, [silent, sound, master]), master);
+  assert.equal(matchVideo(film, [silent, hls("whole.m3u8")]).url, "https://a.test/whole.m3u8");
+  // One that is known to have both, or of which nothing is known, is as good as before.
+  assert.equal(matchVideo(film, [hls("both.m3u8", { audio: true, video: true })]).url, "https://a.test/both.m3u8");
+});
+
+test("offers a link without sound only for a video that made no sound yet", () => {
+  assert.equal(matchVideo(film, [silent]), silent);
+  assert.equal(matchVideo({ ...film, sound: true }, [silent, sound]), null);
+  assert.equal(matchVideo({ ...film, sound: true, src: "" }, [{ kind: "file", url: "https://a.test/v.mp4", info: { audio: false, video: true } }]), null);
+  // The file that the video itself plays.
+  const own = { kind: "file", url: "https://a.test/v.mp4", info: { audio: false, video: true } };
+  assert.equal(matchVideo({ src: own.url, duration: 5 }, [own]), own);
+});
+
+test("puts what has no sound or no picture last, also if it was used before", () => {
+  const short = hls("whole.m3u8", { seconds: 300 });
+  assert.deepEqual(sortStreams([silent, sound, short]).at(0), short);
+  assert.deepEqual(sortStreams([silent, sound, short], methodOf(silent)).at(0), short);
 });

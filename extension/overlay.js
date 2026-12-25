@@ -4,7 +4,7 @@
 (() => {
   if (globalThis.streamPlayerOverlay) return globalThis.streamPlayerOverlay();
 
-  const t = (name) => chrome.i18n.getMessage(name);
+  const t = (name, ...values) => chrome.i18n.getMessage(name, values);
   const TAG = "stream-player-button";
   // Of an earlier version of the extension that is gone.
   document.querySelectorAll(TAG).forEach((old) => old.remove());
@@ -21,7 +21,13 @@
     :host { all: initial; position: fixed; z-index: 2147483647; top: 0; left: 0; transition: opacity 0.2s; }
     :host([rest]) { opacity: 0; pointer-events: none; }
     :host([away]) { display: none; }
-    div { display: flex; overflow: hidden; border-radius: 8px; background: #111827eb; box-shadow: 0 1px 6px #0008; }
+    .bar, .menu { overflow: hidden; border-radius: 8px; background: #111827eb; box-shadow: 0 1px 6px #0008; }
+    .bar { display: flex; }
+    .menu { position: absolute; top: 34px; right: 0; overflow-y: auto; min-width: 100%; max-height: 200px; }
+    :host([up]) .menu { top: auto; bottom: 34px; }
+    .menu > * { display: block; box-sizing: border-box; width: 100%; max-width: 280px; overflow: hidden; text-align: left; text-overflow: ellipsis; }
+    .menu button + button { border-left: 0; border-top: 1px solid #ffffff2e; }
+    .menu span { white-space: normal; line-height: 18px; padding-block: 6px; }
     button, span { padding: 0 10px; border: 0; background: none; color: #fff; font: 600 12px/30px system-ui, sans-serif; white-space: nowrap; }
     button { cursor: pointer; }
     button + button { border-left: 1px solid #ffffff2e; }
@@ -59,6 +65,8 @@
       youtube: youtubeId(video),
       id: facebookId(video),
       main,
+      // Whether it has a sound, also while it is muted.
+      sound: video.webkitAudioDecodedByteCount > 0,
     };
   }
 
@@ -117,6 +125,7 @@
     const root = host.attachShadow({ mode: "closed" });
     root.adoptedStyleSheets = [style];
     const bar = document.createElement("div");
+    bar.className = "bar";
     root.append(bar);
     // Or the video would stop and go with every click.
     for (const type of ["click", "dblclick", "pointerdown", "pointerup", "mousedown", "mouseup", "keydown", "keyup"]) {
@@ -127,6 +136,44 @@
       b.textContent = text;
       setTimeout(() => (b.textContent = old), 2500);
     };
+    const box = { host, link: answer.link, close: null };
+    function openMenu(opener) {
+      if (box.close) return box.close();
+      const menu = document.createElement("div");
+      menu.className = "menu";
+      const say = (text) => {
+        const line = document.createElement("span");
+        line.setAttribute("role", "status");
+        line.textContent = text;
+        menu.replaceChildren(line);
+      };
+      // The extension knows itself which link it is.
+      const send = async (more) => {
+        say(t("sendBusy"));
+        const sent = await ask({ type: "videoSend", url: answer.url, ...more });
+        if (!sent) say(t("error_other"));
+        else if (sent.popup) say(t("goOnInPopup"));
+        else say(sent.later ? t("listed") : t("sent", sent.to));
+        setTimeout(() => menu.isConnected && box.close?.(), 5000);
+      };
+      const item = (text, more) => button(text, text, () => send(more));
+      opener.setAttribute("aria-expanded", "true");
+      host.toggleAttribute("up", host.getBoundingClientRect().top > innerHeight / 2);
+      box.close = () => {
+        menu.remove();
+        opener.setAttribute("aria-expanded", "false");
+        box.close = null;
+        arrange();
+      };
+      say("…");
+      root.append(menu);
+      ask({ type: "videoDevices" }).then((known) => {
+        const { devices, to } = known ?? { devices: [], to: null };
+        const list = [...devices].sort((a, b) => (b.id === to) - (a.id === to));
+        const items = list.length ? list.map((d) => item(t("sendTo", d.name), { to: d.id })) : [item(t("send"), {})];
+        menu.replaceChildren(...items, item(t("later"), { later: true }));
+      });
+    }
     const { link } = answer;
     const stream = { url: answer.url, kind: answer.kind };
     bar.append(
@@ -139,6 +186,7 @@
         done(b, t("copied"));
         await ask({ type: "copied", stream });
       }),
+      button("⋮", t("sendMenu"), (b) => openMenu(b)),
       button("✕", t("skip"), async () => {
         await skip(key, true);
         const text = document.createElement("span");
@@ -152,7 +200,7 @@
       }),
     );
     document.documentElement.append(host);
-    boxes.set(video, { host, link });
+    boxes.set(video, box);
     arrange();
   }
 
@@ -175,7 +223,7 @@
 
   /** Puts each button where its video is now. */
   function arrange() {
-    for (const [video, { host }] of boxes) {
+    for (const [video, { host, close }] of boxes) {
       if (!video.isConnected) {
         remove(video);
         continue;
@@ -185,7 +233,7 @@
       const x = Math.max(left, 0) + 8;
       const y = Math.max(top, 0) + below();
       host.toggleAttribute("away", !seen || Boolean(document.fullscreenElement) || covered(video, x + 40, y + 15));
-      host.toggleAttribute("rest", !video.paused && Date.now() - moved > REST);
+      host.toggleAttribute("rest", !close && !video.paused && Date.now() - moved > REST);
       host.style.transform = `translate(${x}px, ${y}px)`;
     }
   }
@@ -248,8 +296,17 @@
     moved = Date.now();
     if (rested) arrange();
   };
+  /** A click elsewhere closes the menus. */
+  const elsewhere = (e) => {
+    for (const { host, close } of boxes.values()) if (e.target !== host) close?.();
+  };
+  const escape = (e) => {
+    if (e.key === "Escape") boxes.forEach(({ close }) => close?.());
+  };
   const changed = (message) => {
     if (message.type === "changed") soon();
+    // The app plays it now. Small ones are pictures that move, not what the person watches.
+    if (message.type === "pause") [...document.querySelectorAll("video")].filter((v) => !v.paused && big(v)).forEach((v) => v.pause());
   };
   const stored = (changes, area) => {
     if (area !== "local" || !changes[SKIPPED]) return;
@@ -274,6 +331,8 @@
     removeEventListener("scroll", arrange, true);
     removeEventListener("resize", arrange);
     removeEventListener("pointermove", pointer, true);
+    removeEventListener("pointerdown", elsewhere, true);
+    removeEventListener("keydown", escape, true);
     [...boxes.keys()].forEach(remove);
     delete globalThis.streamPlayerOverlay;
   }
@@ -282,6 +341,8 @@
   addEventListener("scroll", arrange, { capture: true, passive: true });
   addEventListener("resize", arrange);
   addEventListener("pointermove", pointer, { capture: true, passive: true });
+  addEventListener("pointerdown", elsewhere, true);
+  addEventListener("keydown", escape, true);
   document.addEventListener("fullscreenchange", arrange);
   chrome.runtime.onMessage.addListener(changed);
   chrome.storage.onChanged.addListener(stored);

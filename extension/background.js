@@ -3,6 +3,8 @@
 
 import { classify, facebookFile, matchVideo, openLink, wholeSize, youtubePage } from "./links.js";
 import { describe, findVideos, forgetInspected, linkOf, markUsed, tabKey as key } from "./find.js";
+import { openClicked } from "./torrent.js";
+import { answers as sending, fromPopup, needsPopup } from "./send.js";
 
 const MAX_STREAMS = 40;
 const MAX_APIS = 40;
@@ -87,6 +89,18 @@ chrome.tabs.onUpdated.addListener((tab, { url }) => {
 
 chrome.tabs.onRemoved.addListener((tab) => enqueue(() => chrome.storage.session.remove(key(tab))));
 
+// The worker starts often: the same entry again, not one more.
+chrome.contextMenus.removeAll(() =>
+  chrome.contextMenus.create({
+    id: "torrent",
+    title: chrome.i18n.getMessage("openTorrent"),
+    contexts: ["link", "page", "image", "selection"],
+    documentUrlPatterns: ["http://*/*", "https://*/*"],
+  }),
+);
+// Not into the log: the error may tell something about the link.
+chrome.contextMenus.onClicked.addListener((info, tab) => void openClicked(info, tab).catch(() => {}));
+
 /** Runs in every frame of a page: what it has loaded so far. */
 function loadedLinks() {
   const videos = [...document.querySelectorAll("video")].map((v) => [v.currentSrc, null]);
@@ -110,7 +124,7 @@ async function rescan(tab) {
       if (kind) await note(tab, { url, kind, size: null, at, frame });
     }
   }
-  await chrome.scripting.executeScript({ target, files: ["overlay.js"] }).catch(() => {});
+  await chrome.scripting.executeScript({ target, files: ["overlay.js", "torrent-menu.js"] }).catch(() => {});
   tell(tab);
 }
 
@@ -128,17 +142,76 @@ async function match(videos, { tab, frameId }) {
   });
 }
 
+/** How long the person may take to allow that the browser opens the app. */
+const OPENING = 30000;
+const GLANCE = 400;
+
+/** Stops the videos of a tab once the app is in front. Nothing tells whether it opened, but then the browser is not in front any more. */
+async function pauseWhenOpened(tab) {
+  const end = Date.now() + OPENING;
+  // Twice in a row, as the focus may be nowhere for a moment.
+  for (let away = 0; away < 2; ) {
+    if (Date.now() > end) return;
+    await new Promise((resolve) => setTimeout(resolve, GLANCE));
+    const popup = (await chrome.runtime.getContexts({ contextTypes: ["POPUP"] })).length;
+    away = popup || (await chrome.windows.getAll()).some((w) => w.focused) ? 0 : away + 1;
+  }
+  await chrome.tabs.sendMessage(tab, { type: "pause" });
+}
+
 const answers = {
   match: ({ videos }, sender) => match(videos, sender),
   rescan: ({ tab }) => rescan(tab),
+  /** The popup has opened a link of `tab` itself. */
+  async opened({ tab }, sender) {
+    pauseWhenOpened(sender.tab?.id ?? tab).catch(() => {});
+  },
   copied: ({ stream }, { tab }) => markUsed(tab, stream, "copy"),
   async open({ stream, link }, { tab }) {
     await chrome.tabs.update(tab.id, { url: openLink(link) });
+    pauseWhenOpened(tab.id).catch(() => {});
     await markUsed(tab, stream, "open");
   },
 };
 
+/** What `match` also takes for a video, though it was not seen on its way: a page of YouTube or a video file. */
+function videoAt(url) {
+  if (!/^https?:/.test(url ?? "")) return null;
+  if (youtubePage(url)) return { url: youtubePage(url), kind: "youtube" };
+  return classify({ url }) === "file" ? { url, kind: "file" } : null;
+}
+
+/** For the menu on a video. A page never gets more than the names of the devices, and only an address of a video is sent. */
+const videoMenu = {
+  async videoDevices() {
+    const { devices, to } = await sending.sendState({});
+    // For the next time.
+    sending.sendState({ fresh: true }).catch(() => {});
+    return { devices: devices.map(({ id, name }) => ({ id, name })), to: to?.id ?? null };
+  },
+  async videoSend({ url, to, later }, { tab }) {
+    const { streams } = await findVideos(tab);
+    const stream = streams.find((s) => s.url === url) ?? videoAt(url);
+    if (!stream) return null;
+    const { id, url: page, title, incognito } = tab;
+    const link = stream.link ?? linkOf(stream, title);
+    const state = await sending.sendLink({ link, stream, tab: { id, url: page, title, incognito }, to, later });
+    const popup = needsPopup(state);
+    return { to: (!popup && state.result?.to) || null, later: Boolean(!popup && state.result?.later), popup };
+  },
+};
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  for (const [some, allowed] of [
+    [sending, fromPopup(sender)],
+    [videoMenu, sender.id === chrome.runtime.id && Boolean(sender.tab)],
+  ]) {
+    if (!Object.hasOwn(some, message.type)) continue;
+    if (!allowed) return false;
+    // Not into the log: the error may tell something about the link.
+    some[message.type](message, sender).then(reply, () => reply(null));
+    return true;
+  }
   const work = answers[message.type];
   if (!work) return false;
   work(message, sender).then(reply, (e) => {
