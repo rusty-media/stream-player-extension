@@ -11,8 +11,8 @@ const SUBTITLES = ["vtt", "webvtt", "srt", "ass", "ssa"];
 const SUBTITLE_TYPES = ["text/vtt", "application/x-subrip", "text/srt", "text/x-ssa", "text/x-ass"];
 const MAX_SUBTITLES = 30;
 const AD_HOSTS = ["doubleclick.net", "googlesyndication.com", "imasdk.googleapis.com", "2mdn.net", "adnxs.com"];
-// Pieces of YouTube videos. The app opens those by the address of the page.
-const YOUTUBE_PIECES = "googlevideo.com";
+// Nothing that YouTube loads is a link for the app: it opens those videos by the address of the page.
+const YOUTUBE = /(^|\.)(googlevideo|youtube(-nocookie)?)\.com$/;
 export const MIN_FILE = 1024 * 1024;
 
 export function extension(url) {
@@ -22,6 +22,7 @@ export function extension(url) {
 
 /** The page of the YouTube video that an address shows or embeds, or null. */
 export function youtubePage(url) {
+  // Not in the store: begin
   if (!/^https?:/.test(url ?? "")) return null;
   const { hostname, pathname, searchParams } = new URL(url);
   const [, first, second] = pathname.split("/");
@@ -30,7 +31,9 @@ export function youtubePage(url) {
   else if (/(^|\.)youtube(-nocookie)?\.com$/.test(hostname)) {
     id = first === "watch" ? searchParams.get("v") : ["shorts", "live", "embed", "v"].includes(first) ? second : null;
   }
-  return /^[\w-]{11}$/.test(id ?? "") ? `https://www.youtube.com/watch?v=${id}` : null;
+  if (/^[\w-]{11}$/.test(id ?? "")) return `https://www.youtube.com/watch?v=${id}`;
+  // Not in the store: end
+  return null;
 }
 
 /** Whether an address is on the servers for the files of Facebook. */
@@ -122,7 +125,7 @@ export function readFacebookPage() {
 export function classify({ url, method = "GET", type, contentType = "", size = null, partial = false }) {
   if (method !== "GET" || !/^https?:/.test(url)) return null;
   const { hostname } = new URL(url);
-  if (hostname.endsWith(YOUTUBE_PIECES)) return null;
+  if (YOUTUBE.test(hostname)) return null;
   if (facebookFile(url)) return "part";
   if (AD_HOSTS.some((h) => hostname === h || hostname.endsWith("." + h))) return null;
   const mime = contentType.split(";")[0].trim().toLowerCase();

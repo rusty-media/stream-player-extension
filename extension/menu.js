@@ -35,10 +35,13 @@
 
   /** A link to a video of YouTube, on any page. */
   function youtube() {
+    // Not in the store: begin
     const link = path.find((n) => n.localName === "a" && n.href)?.href ?? "";
     const id = /^https?:\/\/(?:(?:www|m|music)\.youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(link)?.[1];
     const url = id && `https://www.youtube.com/watch?v=${id}`;
-    return url ? { stream: { url, kind: "youtube" }, link: url } : null;
+    if (url) return { stream: { url, kind: "youtube" }, link: url };
+    // Not in the store: end
+    return null;
   }
 
   const isTorrent = (link) => new RegExp(LINK.source, "i").test(link);

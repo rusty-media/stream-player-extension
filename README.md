@@ -32,6 +32,7 @@ platform pack from it, to browse the site inside the app. The command needs the 
 
 For YouTube, also when it is part of another page, the link is that of the video page. The app finds the video and its
 captions from there. In its lists, the picture of a video gets the same button while the mouse is on it.
+The version for the Chrome Web Store does nothing on YouTube.
 
 **On the page:** each video whose link is known has its own button with **Open in app** and **Copy**. It hides while the
 video plays and the pointer rests. **⋮** opens a menu to send this video to a device

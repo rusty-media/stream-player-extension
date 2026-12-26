@@ -158,10 +158,12 @@ chrome.tabs.onUpdated.addListener((tab, { url, title }) => {
     await keep(name, { ...seen, page: pageOf(url), moves: [seen.moves?.at(-1) ?? 0, Date.now()] });
   });
 });
+// Not in the store: begin
 // YouTube changes the video without loading a new page.
 chrome.tabs.onUpdated.addListener((tab, { url }) => {
   if (url && new URL(url).hostname.endsWith("youtube.com")) enqueue(() => badge(tab, youtubePage(url) ? 1 : 0));
 });
+// Not in the store: end
 
 chrome.tabs.onRemoved.addListener((tab) => {
   forgetPage(tab);

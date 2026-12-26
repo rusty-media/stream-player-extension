@@ -48,11 +48,14 @@
 
   /** The number of a YouTube video: of the page for its player, of the link for previews. */
   function youtubeId(video) {
-    if (!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)) return null;
+    // Not in the store: begin
+    const here = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
     const id = (url) => /(?:[?&]v=|\/(?:shorts|live|embed)\/)([\w-]{11})/.exec(url)?.[1] ?? null;
-    if (video.localName === "a") return id(video.href);
-    if (video.closest("#movie_player, #shorts-player")) return id(location.href);
-    return id(video.closest("ytd-video-preview, ytd-rich-item-renderer")?.querySelector('a[href*="/watch?v="], a[href*="/shorts/"]')?.href ?? "");
+    if (here && video.localName === "a") return id(video.href);
+    if (here && video.closest("#movie_player, #shorts-player")) return id(location.href);
+    if (here) return id(video.closest("ytd-video-preview, ytd-rich-item-renderer")?.querySelector('a[href*="/watch?v="], a[href*="/shorts/"]')?.href ?? "");
+    // Not in the store: end
+    return null;
   }
 
   /** The picture of a video under the mouse, in the lists of YouTube: a link to it. It gets a button like a video. */
@@ -60,6 +63,7 @@
   const PREVIEW = "ytd-video-preview";
 
   function findPicture(e) {
+    // Not in the store: begin
     if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;
     // The button itself, and its menu, which may be longer than the picture.
     if (e.target.localName === TAG || boxes.get(picture)?.close) return;
@@ -72,6 +76,7 @@
     }
     picture = link ?? null;
     soon();
+    // Not in the store: end
   }
 
   /** Everything that may get a button. */
