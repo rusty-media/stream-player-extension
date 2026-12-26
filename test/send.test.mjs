@@ -2,7 +2,7 @@
 // Signing in and sending, with a pretended browser and a pretended Drive. The encryption is the real one.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import test, { beforeEach } from "node:test";
+import test, { after, beforeEach } from "node:test";
 import { dataKey, open, readCode, seal } from "../extension/sync.js";
 
 const vectors = JSON.parse(readFileSync(new URL("sync-vectors.json", import.meta.url), "utf8"));
@@ -589,6 +589,11 @@ test("the button on a video that can be heard takes the playlist with the sound"
   assert.equal(await button(["lone"], true), null);
   assert.equal(await button(["lone"], false), url("lone"));
   cdn = {};
+});
+
+// The extension waits up to 30 seconds for the app. Let it see the app, so the tests end at once.
+after(() => {
+  [inFront, openPopups] = [false, []];
 });
 
 const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
