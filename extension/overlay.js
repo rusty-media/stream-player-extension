@@ -347,9 +347,27 @@
   };
   const changed = (message) => {
     if (message.type === "changed") soon();
-    // The app plays it now. Small ones are pictures that move, not what the person watches.
-    if (message.type === "pause") [...document.querySelectorAll("video")].filter((v) => !v.paused && big(v)).forEach((v) => v.pause());
+    if (message.type === "pause") pause();
   };
+
+  /** Pages play on when they come to the front again, and do that at once. */
+  const RETURN = 3000;
+  let held = null;
+
+  /** The app plays the video now. Small ones are pictures that move, not what the person watches. */
+  function pause() {
+    [...document.querySelectorAll("video")].filter((v) => !v.paused && big(v)).forEach((v) => v.pause());
+    // What is outside of a frame may be what starts its video, and nobody would see that here.
+    if (window !== top) return;
+    // Facebook stops a video while its page is covered and plays it afterwards, even if it was stopped here. So videos stay
+    // stopped until the person does something on the page, or is back for a moment.
+    held?.abort();
+    const mine = (held = new AbortController());
+    const options = { capture: true, passive: true, signal: mine.signal };
+    document.addEventListener("play", ({ target }) => target.localName === "video" && big(target) && target.pause(), options);
+    for (const type of ["pointerdown", "keydown", "wheel"]) addEventListener(type, (e) => e.isTrusted && mine.abort(), options);
+    addEventListener("focus", () => setTimeout(() => mine.abort(), RETURN), { signal: mine.signal });
+  }
   const stored = (changes, area) => {
     if (area !== "local" || !changes[SKIPPED]) return;
     skipped = new Set(changes[SKIPPED].newValue ?? []);
@@ -379,6 +397,7 @@
     clearInterval(clock);
     clearTimeout(timer);
     life.abort();
+    held?.abort();
     // Of an extension that is gone, only a part is left.
     chrome.runtime?.onMessage?.removeListener(changed);
     chrome.storage?.onChanged?.removeListener(stored);

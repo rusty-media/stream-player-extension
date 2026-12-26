@@ -32,6 +32,8 @@ Plain JavaScript modules for Manifest V3, without a build step or dependencies.
 5. `matchVideo` finds the link of a `<video>`: by its address, else its number (`id`), else its length (the nearest one), else the best link that is left, and
    that only for the largest video of the page. If it is not certain, there is no button.
 6. The button opens `stream-player://open?url=<link>`. The link carries title, subtitles and sound behind `#stream-player`.
+7. Once no window of the browser is in front, the worker sends `pause`. `overlay.js` stops the videos and keeps those of the main page stopped until
+   the person clicks, scrolls or types there, or is back for 3 seconds: Facebook plays on by itself when its page is seen again.
 
 What makes `overlay.js` look again, 0.3 seconds later:
 
