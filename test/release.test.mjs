@@ -2,7 +2,9 @@
 // The package for the store, and sending it there with a pretended store.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { beforeEach } from "node:test";
 import { publish } from "../scripts/publish-store.mjs";
 
@@ -92,12 +94,42 @@ test("the packages get the version of the release, and the one for the store has
   assert.ok(key);
   assert.equal(version_name, "dev");
   assert.deepEqual(usual.manifest, { ...rest, key, version: "12.3.45" });
-  assert.deepEqual(forStore.manifest, { ...rest, version: "12.3.45" });
+  assert.deepEqual(forStore.manifest, { ...rest, version: "12.3.45", content_scripts: rest.content_scripts.slice(0, 1) });
   assert.match(usual.zip, /\/dist\/stream-player-extension-12\.3\.45\.zip$/);
   assert.match(forStore.zip, /-12\.3\.45-store\.zip$/);
   assert.deepEqual(usual.list, forStore.list);
   assert.equal(readFileSync(`${ROOT}extension/manifest.json`, "utf8"), before);
   for (const { zip } of [usual, forStore]) rmSync(zip);
+});
+
+test("the package for the store has nothing for YouTube, and the usual one is complete", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "store-"));
+  const packages = [pack("12.3.46"), pack("12.3.46", "--store")];
+  try {
+    const [usual, store] = packages.map(({ zip }, i) => {
+      execFileSync("unzip", ["-q", zip, "-d", join(dir, String(i))]);
+      return join(dir, String(i));
+    });
+    const scripts = readdirSync(store).filter((f) => f.endsWith(".js"));
+    const read = (from, file) => readFileSync(join(from, file), "utf8");
+    for (const file of scripts) {
+      execFileSync(process.execPath, ["--check", "--input-type=module"], { input: read(store, file) });
+      assert.ok(!read(store, file).includes("Not in the store"), file);
+      assert.equal(read(usual, file), read(`${ROOT}extension`, file), file);
+    }
+    for (const file of ["menu.js", "overlay.js", "manifest.json"]) assert.doesNotMatch(read(store, file), /youtube(\S{0,20})?\\?\.com|youtu\\?\.be/, file);
+    const { youtubePage, classify } = await import(join(store, "links.js"));
+    const page = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    assert.equal(youtubePage(page), null);
+    assert.equal((await import(join(usual, "links.js"))).youtubePage(page), page);
+    // Nor does it take a link of its files instead.
+    for (const url of ["https://r1.googlevideo.com/videoplayback?x=1", "https://manifest.googlevideo.com/api/manifest/hls/x.m3u8", "https://www.youtube.com/api/timedtext.vtt"])
+      assert.equal(classify({ url, contentType: "video/mp4" }), null, url);
+    assert.equal(classify({ url: "https://a.example/film.m3u8" }), "hls");
+  } finally {
+    for (const { zip } of packages) rmSync(zip);
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test("a package without a version stays a dev one, and a wrong version makes none", () => {

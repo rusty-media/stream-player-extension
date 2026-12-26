@@ -13,6 +13,8 @@ The workflow finds the version by itself: the last published one, raised in the 
 was chosen. To give it another one, delete the draft first. The version is only in the packages: the manifest in the repository says `dev` and
 is not changed for a release.
 
+The package for the store does nothing on YouTube, see "Sites" in [architecture.md](architecture.md). The one on GitHub is complete.
+
 A job that failed can run again. The store takes each version only once, and no new one while it still reviews another.
 
 Until the steps below are done, there are only drafts on GitHub.

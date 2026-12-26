@@ -87,6 +87,8 @@ tab are only written with `keep`, which makes room at 8 MB: first closed tabs, t
 ## Sites
 
 - **YouTube:** the link is the page itself; the app does the rest. The number comes from the address of the page or of the picture under the mouse.
+  Nothing else that YouTube loads is taken (`classify`). The package for the store has none of this: `package.sh --store` leaves out the lines between
+  `// Not in the store: begin` and `// Not in the store: end` and the entry for embeds in the manifest. The rest must work without them.
 - **Facebook:** picture and sound are separate files in pieces; `efg` in their address names the video, its length and its kind (`facebookFile`,
   `joinParts`). Whole files are only in the data of a page that was loaded, not of videos that come while scrolling (`readFacebookPage`, kept for 30 seconds).
 - **Bilibili and others with two MP4 files:** joined if they are of the same length (`joinTracks`).
