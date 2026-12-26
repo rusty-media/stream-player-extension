@@ -1,4 +1,4 @@
-import { likeness, openLink, scanCommand, siteOf } from "./links.js";
+import { facebookVideo, likeness, openLink, pageVideos, scanCommand, siteOf } from "./links.js";
 import { describe, findVideos, markUsed, SITE, sites, tabKey, usedLinks } from "./find.js";
 import { newVersion } from "./update.js";
 
@@ -337,8 +337,8 @@ $("status").textContent = t("checking");
 const { streams: found, subtitles, apis, known } = await findVideos(tab);
 const used = await usedLinks();
 $("status").textContent = "";
-// What a page with one video only has ready for later would be in the way.
-const streams = found.some((s) => s.current) ? found.filter((s) => s.current || !s.asset || s.at) : found;
+// What a page with one video has loaded for later would be in the way.
+const streams = pageVideos(found, facebookVideo(tab.url));
 
 let first = true;
 for (const s of streams) {

@@ -62,15 +62,18 @@ let openTabs = [{ id: 7 }, { id: 8, discarded: true }];
 const injected = [];
 /** What a page has loaded, for each of its frames. */
 let frames = [];
+/** The number on the icon of each tab. */
+const badges = new Map();
 let inFront = true;
 let tokens = 0;
 globalThis.chrome = {
-  action: { setBadgeText: async () => {}, setBadgeBackgroundColor() {}, openPopup: async () => void popups++ },
+  action: { setBadgeText: async ({ tabId, text }) => void badges.set(tabId, text), setBadgeBackgroundColor() {}, openPopup: async () => void popups++ },
   webRequest: { onBeforeRequest: event(), onHeadersReceived: { addListener: (f) => (received = f) } },
   tabs: {
     onUpdated: { addListener: (f) => updated.push(f) },
     onRemoved: event(),
     query: async () => openTabs,
+    get: async (id) => openTabs.find((t) => t.id === id) ?? Promise.reject(new Error("No tab")),
     update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
     sendMessage: async (id, { type }) => {
       if (type === "changed" && id === 50) lookAgain.push(id);
@@ -804,6 +807,33 @@ test("a video of Facebook is still sent from its menu after many others went by"
   const [sent] = links();
   assert.equal((await opened(sent)).link, button.link);
   assert.match(button.link, /&audio=/);
+});
+
+test("the icon of a Facebook reel counts only that reel, also after a swipe", async () => {
+  const file = (video, tag) => {
+    const efg = encodeURIComponent(btoa(JSON.stringify({ vencode_tag: tag, xpv_asset_id: video * 10, video_id: video, duration_s: 9 })));
+    return `https://video.x.fbcdn.net/v/${video}${tag}.mp4?efg=${efg}`;
+  };
+  const load = (video) => {
+    for (const tag of ["dash_audio", "dash_h264_720p"])
+      received({ tabId: 23, frameId: 0, url: file(video, tag), method: "GET", type: "xmlhttprequest", statusCode: 200, timeStamp: Date.now(), responseHeaders: [] });
+  };
+  const go = (url) => {
+    openTabs = [{ id: 23, url }];
+    for (const f of updated) f(23, { url });
+  };
+  go("https://www.facebook.com/reel/501");
+  for (const video of [501, 502, 503]) load(video);
+  await rest(20);
+  assert.equal(badges.get(23), "1");
+  // Nothing new is loaded then.
+  go("https://www.facebook.com/");
+  await rest(20);
+  assert.equal(badges.get(23), "3");
+  go("https://www.facebook.com/reel/502");
+  await rest(20);
+  assert.equal(badges.get(23), "1");
+  openTabs = [{ id: 7 }];
 });
 
 test("a new video is found also when many other tabs have filled the memory", async () => {
