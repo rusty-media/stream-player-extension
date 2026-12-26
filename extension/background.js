@@ -135,6 +135,29 @@ chrome.webRequest.onHeadersReceived.addListener(
   { urls: ["http://*/*", "https://*/*"], types: ["xmlhttprequest", "media", "object", "other", "main_frame", "sub_frame"] },
   ["responseHeaders"],
 );
+/** The address without the place in the page. */
+const pageOf = (url) => url?.split("#")[0] ?? "";
+/** Pages write the new title a little after the new address. */
+const TITLE = 10000;
+const swiped = new Map();
+
+/** Many pages go on to the next video without loading anew: only the address changes. Then the buttons look again. */
+chrome.tabs.onUpdated.addListener((tab, { url, title }) => {
+  if (title && Date.now() - swiped.get(tab) < TITLE) tell(tab);
+  if (!/^https?:/.test(url ?? "")) return;
+  swiped.set(tab, Date.now());
+  tell(tab);
+  enqueue(async () => {
+    const [name, given] = [key(tab), shownKey(tab)];
+    const all = await chrome.storage.session.get([name, given]);
+    const [seen, last] = [all[name], all[given]?.at(-1)];
+    // Before the first button, the page may only be putting its address in order.
+    if (!seen || !last || last.page === pageOf(url)) return;
+    // Twice the same address is no swipe.
+    if (seen.page === pageOf(url)) return;
+    await keep(name, { ...seen, page: pageOf(url), moves: [seen.moves?.at(-1) ?? 0, Date.now()] });
+  });
+});
 // YouTube changes the video without loading a new page.
 chrome.tabs.onUpdated.addListener((tab, { url }) => {
   if (url && new URL(url).hostname.endsWith("youtube.com")) enqueue(() => badge(tab, youtubePage(url) ? 1 : 0));
@@ -142,6 +165,7 @@ chrome.tabs.onUpdated.addListener((tab, { url }) => {
 
 chrome.tabs.onRemoved.addListener((tab) => {
   forgetPage(tab);
+  swiped.delete(tab);
   enqueue(() => chrome.storage.session.remove([key(tab), shownKey(tab)]));
 });
 
@@ -209,16 +233,19 @@ async function rescan(tab) {
 /** For each video of a frame the link that it plays, or null. */
 async function match(videos, { tab, frameId }) {
   const { streams } = await findVideos(tab);
+  const [name, page] = [key(tab.id), pageOf(tab.url)];
+  const noted = await chrome.storage.session.get([name, shownKey(tab.id)]);
+  const past = { page, since: noted[name]?.moves?.[0] ?? null, given: noted[shownKey(tab.id)] ?? [] };
   // A player in a frame of its own loads its videos itself.
   const own = streams.filter((s) => s.frame === frameId);
   const found = videos.map((video) => {
     const youtube = video.youtube && { kind: "youtube", url: youtubePage(`https://youtu.be/${video.youtube}`) };
-    const stream = youtube || matchVideo(video, own) || matchVideo(video, streams);
+    const stream = youtube || matchVideo(video, own, past) || matchVideo(video, streams, past);
     if (!stream?.url) return null;
     const { url, kind, asset } = stream;
     return { url, kind, id: video.youtube || stream.id || asset, link: stream.link ?? linkOf(stream, tab.title), label: describe(stream) };
   });
-  await enqueue(() => keepShown(tab.id, found.filter((v) => v && v.kind !== "youtube")));
+  await enqueue(() => keepShown(tab.id, found.flatMap((v, i) => (v && v.kind !== "youtube" ? [{ ...v, page, src: videos[i].src ?? "" }] : []))));
   return found;
 }
 
@@ -226,7 +253,7 @@ async function keepShown(tab, videos) {
   if (!videos.length) return;
   const name = shownKey(tab);
   const old = (await chrome.storage.session.get(name))[name] ?? [];
-  const now = videos.map(({ url, kind, link }) => ({ url, kind, link }));
+  const now = videos.map(({ url, kind, link, page, src }) => ({ url, kind, link, page, src }));
   const all = [...old.filter((v) => !now.some((n) => n.url === v.url)), ...now].slice(-MAX_SHOWN);
   if (JSON.stringify(all) !== JSON.stringify(old)) await keep(name, all);
 }
