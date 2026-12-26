@@ -17,6 +17,7 @@ import {
   joinParts,
   likeness,
   matchVideo,
+  pageVideos,
   methodOf,
   openLink,
   playlistSubtitles,
@@ -117,6 +118,17 @@ test("knows which video a Facebook page shows", () => {
     assert.equal(facebookVideo(`https://www.facebook.com/${path}`), "123", path);
   assert.equal(facebookVideo("https://www.facebook.com/"), null);
   assert.equal(facebookVideo("https://notfacebook.com/reel/123"), null);
+});
+
+test("a page with one Facebook video leaves out those that are loaded for later", () => {
+  const [main, next] = [{ asset: "7", id: "123", at: 1 }, { asset: "8", id: "456", at: 2 }];
+  // The whole file does not tell the number.
+  const whole = { asset: "7", id: "", at: 3 };
+  const other = { url: "https://a.example/x.mp4" };
+  assert.deepEqual(pageVideos([main, next, whole, other], "123"), [main, whole, other]);
+  // A feed, and a page whose video is not known yet.
+  assert.deepEqual(pageVideos([main, next], null), [main, next]);
+  assert.deepEqual(pageVideos([main, next], "789"), [main, next]);
 });
 
 test("opens the app with the whole link", () => {

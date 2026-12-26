@@ -91,6 +91,8 @@ tab are only written with `keep`, which makes room at 8 MB: first closed tabs, t
   `// Not in the store: begin` and `// Not in the store: end` and the entry for embeds in the manifest. The rest must work without them.
 - **Facebook:** picture and sound are separate files in pieces; `efg` in their address names the video, its length and its kind (`facebookFile`,
   `joinParts`). Whole files are only in the data of a page that was loaded, not of videos that come while scrolling (`readFacebookPage`, kept for 30 seconds).
+  The start of the next videos is loaded, too. Where the address names one video (`/reel/`, `/videos/`, `?v=`), the popup and the number on the icon
+  leave out the others (`pageVideos`); the number is the `video_id` in `efg`, but whole files often have none and get it from the data of the page.
 - **Bilibili and others with two MP4 files:** joined if they are of the same length (`joinTracks`).
 
 These rules may move to a repository of their own later.

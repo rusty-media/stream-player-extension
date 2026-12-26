@@ -101,6 +101,13 @@ export function isFacebook(url) {
   return /(^|\.)facebook\.com$/.test(/^https?:/.test(url ?? "") ? new URL(url).hostname : "");
 }
 
+/** The videos that belong to a page. Facebook loads the start of the next ones, too: where the address names one video (`id`), only that
+ * one counts. If it was not found, all stay. */
+export function pageVideos(streams, id) {
+  const own = new Set(streams.filter((s) => id && s.asset && s.id === id).map((s) => s.asset));
+  return own.size ? streams.filter((s) => !s.asset || own.has(s.asset)) : streams;
+}
+
 /** Runs inside a Facebook page: the whole files that its data names. */
 export function readFacebookPage() {
   const found = [];

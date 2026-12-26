@@ -1,7 +1,7 @@
 // Notes the videos and interfaces that a tab asks for. Everything stays in the
 // memory of the browser and goes away with the tab.
 
-import { classify, facebookFile, isPartial, matchVideo, openLink, wholeFile, wholeSize, youtubePage } from "./links.js";
+import { classify, facebookFile, facebookVideo, isFacebook, isPartial, matchVideo, openLink, pageVideos, wholeFile, wholeSize, youtubePage } from "./links.js";
 import { describe, findVideos, forgetInspected, forgetPage, linkOf, markUsed, tabKey as key } from "./find.js";
 import { openClicked } from "./torrent.js";
 import { answers as sending, fromPopup, needsPopup } from "./send.js";
@@ -52,6 +52,9 @@ async function badge(tab, count) {
   // The tab may be gone by now.
   await chrome.action.setBadgeText({ tabId: tab, text: count ? String(count) : "" }).catch(() => {});
 }
+
+/** How many videos the page has, of those that were noted. */
+const count = (tab, streams, url) => badge(tab, new Set(pageVideos(streams, facebookVideo(url)).map((s) => s.asset ?? s.url)).size);
 
 chrome.action.setBadgeBackgroundColor({ color: "#EA580C" });
 
@@ -112,8 +115,8 @@ function note(tab, { url: address, kind, size: loaded, at, frame }) {
     list.push(entry);
     if (list.length > max) list.shift();
     await keep(name, seen);
-    const videos = new Set(seen.streams.map((s) => s.asset ?? s.url));
-    await badge(tab, videos.size);
+    // The tab may be gone by now.
+    await count(tab, seen.streams, (await chrome.tabs.get(tab).catch(() => null))?.url);
     if (old < 0 && kind !== "api") tell(tab);
   });
 }
@@ -151,6 +154,7 @@ chrome.tabs.onUpdated.addListener((tab, { url, title }) => {
     const [name, given] = [key(tab), shownKey(tab)];
     const all = await chrome.storage.session.get([name, given]);
     const [seen, last] = [all[name], all[given]?.at(-1)];
+    if (seen && isFacebook(url)) await count(tab, seen.streams, url);
     // Before the first button, the page may only be putting its address in order.
     if (!seen || !last || last.page === pageOf(url)) return;
     // Twice the same address is no swipe.
