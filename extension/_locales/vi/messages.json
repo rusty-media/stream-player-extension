@@ -238,5 +238,11 @@
   },
   "sendToWhich": {
     "message": "Gửi tới"
+  },
+  "newVersion": {
+    "message": "Có bản $1"
+  },
+  "getVersion": {
+    "message": "Tải về"
   }
 }

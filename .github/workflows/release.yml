@@ -4,6 +4,11 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      part:
+        description: What to raise in the version. A draft keeps its number
+        type: choice
+        options: [patch, minor, major]
+        default: patch
       store:
         description: Also send it to the Chrome Web Store
         type: boolean
@@ -20,6 +25,9 @@ jobs:
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      # Only with this, GitHub tells about drafts.
+      contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -27,26 +35,28 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Only main, and each version once
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Only main, and the number of the version
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ inputs.part }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::Choose the branch main, not $GITHUB_REF_NAME"
             exit 1
           fi
-          VERSION="$(jq -r .version extension/manifest.json)"
-          # The same commit may run again, for example to send it to the store later.
-          TAGGED="$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}" || true)"
-          if [ -n "$TAGGED" ] && [ "$TAGGED" != "$GITHUB_SHA" ]; then
-            echo "::error::v$VERSION is released already. Raise the version in extension/manifest.json"
-            exit 1
-          fi
+          RELEASES="$(gh release list --limit 100 --json tagName,isDraft)"
+          # shellcheck disable=SC2046
+          VERSION="$(node scripts/next-version.mjs "$PART" $(git tag --points-at HEAD) <<< "$RELEASES")"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
+          echo "Version $VERSION" >> "$GITHUB_STEP_SUMMARY"
       - run: node --test test/*.test.mjs
       - run: scripts/package.sh && scripts/package.sh --store
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages

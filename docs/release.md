@@ -1,13 +1,17 @@
 # Release
 
-1. Raise `version` in `extension/manifest.json` and merge it into `main`.
-2. On GitHub, open **Actions**, **Release**, **Run workflow** with the branch `main`, or run `gh workflow run release.yml --ref main`.
+1. On GitHub, open **Actions**, **Release**, **Run workflow** with the branch `main`, or run `gh workflow run release.yml --ref main`.
+   Choose what to raise in the version: `patch`, `minor` or `major` (`-f part=minor`).
    Without the store: untick **Also send it to the Chrome Web Store**, or add `-f store=false`. Nothing starts it by itself.
-3. It tests and packs `main`, and makes a draft of the release on GitHub that only you can see. Running it again before you publish brings the
+2. It tests and packs `main`, and makes a draft of the release on GitHub that only you can see. Running it again before you publish brings the
    draft up to date, but keeps its text.
-4. Look at the draft under **Releases**, change the text if needed, and choose **Publish release**. Only this makes the tag.
-5. The store waits for your approval in the same run. Approve it, and the version goes to the review of the Chrome Web Store, which publishes
+3. Look at the draft under **Releases**, change the text if needed, and choose **Publish release**. Only this makes the tag.
+4. The store waits for your approval in the same run. Approve it, and the version goes to the review of the Chrome Web Store, which publishes
    it by itself once it is approved.
+
+The workflow finds the version by itself: the last published one, raised in the chosen part. While there is a draft, its number stays, whatever
+was chosen. To give it another one, delete the draft first. The version is only in the packages: the manifest in the repository says `dev` and
+is not changed for a release.
 
 A job that failed can run again. The store takes each version only once, and no new one while it still reviews another.
 
@@ -18,7 +22,7 @@ Until the steps below are done, there are only drafts on GitHub.
 The first version cannot come from the workflow: the store only makes new items by hand.
 
 1. Register at the [developer dashboard](https://chrome.google.com/webstore/devconsole) and switch on 2-step verification.
-2. Run `scripts/package.sh --store`, choose **Add new item** and upload `dist/…-store.zip`. Do not publish yet.
+2. Run `VERSION=<version> scripts/package.sh --store`, choose **Add new item** and upload `dist/…-store.zip`. Do not publish yet.
 3. Tab **Package**, **View public key**: put it as one line, without the first and last one, into `key` in `extension/manifest.json`. Then the
    extension has the same ID from the store and from a folder. It is a new ID, so everybody has to install it again.
 4. Add `https://<item ID>.chromiumapp.org/` to the redirect addresses of the OAuth client in Google Cloud, and set the consent screen to
@@ -31,7 +35,7 @@ There is no key or password: Google trusts the job of this repository that runs 
 
 ```bash
 PROJECT=<project ID>
-REPO=thanhngochoang/stream-player-extension
+REPO=rusty-media/stream-player-extension
 gcloud services enable chromewebstore.googleapis.com iamcredentials.googleapis.com sts.googleapis.com --project "$PROJECT"
 gcloud iam service-accounts create chrome-web-store --project "$PROJECT"
 gcloud iam workload-identity-pools create github --project "$PROJECT" --location global

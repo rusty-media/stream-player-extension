@@ -1,5 +1,6 @@
 import { likeness, openLink, scanCommand, siteOf } from "./links.js";
 import { describe, findVideos, markUsed, SITE, sites, tabKey, usedLinks } from "./find.js";
+import { newVersion } from "./update.js";
 
 const t = (name, ...values) => chrome.i18n.getMessage(name, values.map(String));
 const $ = (id) => document.getElementById(id);
@@ -307,6 +308,18 @@ async function showSkipped() {
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 $("title").textContent = t("title");
 $("rescan").textContent = t("rescan");
+
+async function showUpdate() {
+  const news = await newVersion();
+  if (!news) return;
+  const line = $("update");
+  line.querySelector("span").textContent = t("newVersion", news.version);
+  line.querySelector("a").textContent = t("getVersion");
+  line.querySelector("a").href = news.link;
+  line.hidden = false;
+}
+// Nothing waits for GitHub.
+showUpdate().catch(() => {});
 
 /** Look at the page again, without loading it again. */
 async function rescan() {

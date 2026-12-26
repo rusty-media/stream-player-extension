@@ -10,7 +10,7 @@ other browsers based on Chromium, too.
 2. Open `chrome://extensions` and switch on **Developer mode**.
 3. Choose **Load unpacked** and select the unpacked folder. From a copy of this repository, select `extension`.
 
-To update, replace the files in the folder and press the reload button of the extension. With version 0.5.0 the extension got a fixed
+The popup tells when there is a new version. To update, download it, replace the files in the folder and press the reload button of the extension. With version 0.5.0 the extension got a fixed
 ID: remove the older one first. **Remembered sites** and **Skipped videos** start empty once.
 
 ## Use
@@ -107,11 +107,14 @@ its number, or the path of the page and its place there, is kept until **Show ag
 loads the playlists, the first piece of those in MP4, and the first 64 KB of the files and subtitles in it, once, without cookies, to see what they are. It sends nothing anywhere
 else, except with **Send to a device** and **Add to watch list**: then the link goes, encrypted, to your own Drive.
 
+When the popup opens, at most once a day, the extension asks GitHub whether there is a newer version. As with any page, GitHub sees your IP
+address; nothing about you or your pages is sent. A copy of this repository and one from the Chrome Web Store do not ask.
+
 ## Development
 
 ```sh
 node --test test/*.test.mjs        # tests
-scripts/package.sh                 # dist/stream-player-extension-<version>.zip
+scripts/package.sh                 # dist/stream-player-extension-dev.zip
 ```
 
 [docs/release.md](docs/release.md) tells how to release, also to the Chrome Web Store.

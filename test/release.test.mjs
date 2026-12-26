@@ -2,7 +2,7 @@
 // The package for the store, and sending it there with a pretended store.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import test, { beforeEach } from "node:test";
 import { publish } from "../scripts/publish-store.mjs";
 
@@ -77,18 +77,32 @@ test("tells what the store says, but not the token", async () => {
   await assert.rejects(run(), /REJECTED/);
 });
 
-test("the package for the store has no key, and the usual one keeps it", () => {
-  const read = (...args) => {
-    const zip = execFileSync(`${ROOT}scripts/package.sh`, args, { encoding: "utf8" }).trim();
-    const list = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).trim().split("\n").sort();
-    return { zip, list, manifest: JSON.parse(execFileSync("unzip", ["-p", zip, "manifest.json"], { encoding: "utf8" })) };
-  };
-  const [usual, forStore] = [read(), read("--store")];
-  assert.deepEqual(usual.manifest, manifest);
-  const { key, ...rest } = manifest;
+/** The package that the script makes, as a list of its files and its manifest. */
+function pack(version, ...args) {
+  const env = { ...process.env, VERSION: version };
+  const zip = execFileSync(`${ROOT}scripts/package.sh`, args, { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const list = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).trim().split("\n").sort();
+  return { zip, list, manifest: JSON.parse(execFileSync("unzip", ["-p", zip, "manifest.json"], { encoding: "utf8" })) };
+}
+
+test("the packages get the version of the release, and the one for the store has no key", () => {
+  const before = readFileSync(`${ROOT}extension/manifest.json`, "utf8");
+  const [usual, forStore] = [pack("12.3.45"), pack("12.3.45", "--store")];
+  const { key, version_name, ...rest } = manifest;
   assert.ok(key);
-  assert.deepEqual(forStore.manifest, rest);
-  assert.notEqual(usual.zip, forStore.zip);
+  assert.equal(version_name, "dev");
+  assert.deepEqual(usual.manifest, { ...rest, key, version: "12.3.45" });
+  assert.deepEqual(forStore.manifest, { ...rest, version: "12.3.45" });
+  assert.match(usual.zip, /\/dist\/stream-player-extension-12\.3\.45\.zip$/);
+  assert.match(forStore.zip, /-12\.3\.45-store\.zip$/);
   assert.deepEqual(usual.list, forStore.list);
-  assert.deepEqual(JSON.parse(readFileSync(`${ROOT}extension/manifest.json`, "utf8")), manifest);
+  assert.equal(readFileSync(`${ROOT}extension/manifest.json`, "utf8"), before);
+  for (const { zip } of [usual, forStore]) rmSync(zip);
+});
+
+test("a package without a version stays a dev one, and a wrong version makes none", () => {
+  const { zip, manifest: packed } = pack("");
+  assert.match(zip, /-dev\.zip$/);
+  assert.deepEqual(packed, manifest);
+  for (const wrong of ["1.2", "v1.2.3", '1.2.3", "x": "']) assert.throws(() => pack(wrong), wrong);
 });
