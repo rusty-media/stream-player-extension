@@ -2,7 +2,7 @@
 // Signing in and sending, with a pretended browser and a pretended Drive. The encryption is the real one.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import test, { beforeEach } from "node:test";
+import test, { after, beforeEach } from "node:test";
 import { dataKey, open, readCode, seal } from "../extension/sync.js";
 
 const vectors = JSON.parse(readFileSync(new URL("sync-vectors.json", import.meta.url), "utf8"));
@@ -22,8 +22,10 @@ const DAY = 24 * 60 * MINUTE;
 
 const event = () => ({ addListener() {} });
 let onMessage;
-function area() {
+/** `most`: how much fits into it. The browser stores nothing of what would be too much. */
+function area(most = Infinity) {
   const data = new Map();
+  const bytes = () => [...data].reduce((sum, [k, v]) => sum + k.length + JSON.stringify(v).length, 0);
   return {
     data,
     async get(names) {
@@ -31,11 +33,17 @@ function area() {
       return structuredClone(Object.fromEntries(wanted.filter((k) => data.has(k)).map((k) => [k, data.get(k)])));
     },
     async set(values) {
+      const old = new Map(data);
       for (const [k, v] of Object.entries(values)) data.set(k, structuredClone(v));
+      if (bytes() <= most) return;
+      data.clear();
+      for (const [k, v] of old) data.set(k, v);
+      throw new Error("Session storage quota bytes exceeded. Values were not stored.");
     },
     async remove(names) {
       for (const k of [names].flat()) data.delete(k);
     },
+    getBytesInUse: async () => bytes(),
   };
 }
 
@@ -46,6 +54,7 @@ let told = [];
 /** The menu of the right mouse button, and the video that was under it. */
 let menu, chooseMenu, underMouse;
 let received;
+let openTabs = [{ id: 7 }, { id: 8, discarded: true }];
 /** The scripts that were put into tabs, from the start on. */
 const injected = [];
 /** What a page has loaded, for each of its frames. */
@@ -58,7 +67,7 @@ globalThis.chrome = {
   tabs: {
     onUpdated: event(),
     onRemoved: event(),
-    query: async () => [{ id: 7 }, { id: 8, discarded: true }],
+    query: async () => openTabs,
     update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
     sendMessage: async (id, { type }) => {
       if (type === "pause") told.push([id, type]);
@@ -83,7 +92,7 @@ globalThis.chrome = {
       return [];
     },
   },
-  storage: { session: area(), local: area() },
+  storage: { session: area(10485760), local: area() },
   i18n: { getMessage: (name) => name, getUILanguage: () => "en" },
   runtime: { id: ID, onInstalled: { addListener: (f) => f() }, getContexts: async () => openPopups, getURL: (path) => `chrome-extension://${ID}/${path}`, onMessage: { addListener: (f) => (onMessage = f) } },
   identity: {
@@ -591,6 +600,11 @@ test("the button on a video that can be heard takes the playlist with the sound"
   cdn = {};
 });
 
+// The extension waits up to 30 seconds for the app. Let it see the app, so the tests end at once.
+after(() => {
+  [inFront, openPopups] = [false, []];
+});
+
 const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("the video on the page stops once the app is in front, and not before", async () => {
@@ -786,4 +800,33 @@ test("a video of Facebook is still sent from its menu after many others went by"
   const [sent] = links();
   assert.equal((await opened(sent)).link, button.link);
   assert.match(button.link, /&audio=/);
+});
+
+test("a new video is found also when many other tabs have filled the memory", async () => {
+  const session = chrome.storage.session;
+  const before = new Map(session.data);
+  const long = "x".repeat(90000);
+  const stream = (at) => ({ url: `https://cdn.example/${at}.m3u8?${long}`, kind: "hls", size: null, at, frame: 0 });
+  // 100 to 159 are open, the higher the newer. The others are gone, and nobody told the extension.
+  openTabs = [{ id: 40 }];
+  for (let id = 100; id < 160; id++) {
+    openTabs.push({ id });
+    session.data.set(`tab-${id}`, { streams: [stream(id)], apis: [], subtitles: [] });
+  }
+  for (let id = 200; id < 220; id++) session.data.set(`shown-${id}`, [stream(id)]);
+  session.data.set("used", [{ url: "https://cdn.example/used", how: "open", at: 1 }]);
+  session.data.set("tab-300", { streams: [], apis: [], subtitles: [], fill: "x".repeat(10485700 - (await session.getBytesInUse())) });
+
+  received({ tabId: 40, frameId: 0, url: "https://cdn.example/new.m3u8", method: "GET", type: "xmlhttprequest", statusCode: 200, timeStamp: Date.now(), responseHeaders: [] });
+  await rest(50);
+  const { streams } = await findVideos({ id: 40, url: "https://new.example/", title: "New" });
+  assert.deepEqual(streams.map((s) => s.url), ["https://cdn.example/new.m3u8"]);
+  // Those of closed tabs go first, then the oldest. What does not belong to a tab stays.
+  const names = [...session.data.keys()];
+  assert.ok(!names.some((n) => /^(tab|shown)-[23]\d\d$/.test(n)));
+  assert.ok(names.includes("tab-159") && !names.includes("tab-100") && names.includes("used"));
+  assert.ok((await session.getBytesInUse()) < 5300000);
+  session.data.clear();
+  for (const [k, v] of before) session.data.set(k, v);
+  openTabs = [{ id: 7 }];
 });

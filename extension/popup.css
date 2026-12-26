@@ -24,6 +24,8 @@ p { margin: 8px 0 0; color: var(--muted); }
 .menu button:hover:enabled { background: var(--hover); }
 .menu button:focus-visible { outline-offset: -2px; }
 .menu .again { color: var(--muted); font-size: 12px; }
+#update { margin: 0 0 10px; }
+#update a { color: var(--accent); font-weight: 600; }
 #send { margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; }
 #sendText { margin: 0; color: inherit; }
 #sendText:empty { display: none; }

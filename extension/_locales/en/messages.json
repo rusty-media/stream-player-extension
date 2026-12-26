@@ -238,5 +238,11 @@
   },
   "sendToWhich": {
     "message": "Send to"
+  },
+  "newVersion": {
+    "message": "Version $1 is out"
+  },
+  "getVersion": {
+    "message": "Download"
   }
 }
