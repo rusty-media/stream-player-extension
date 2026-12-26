@@ -350,8 +350,10 @@ export function sortStreams(streams, method) {
 
 /** The stream that a `<video>` of a page plays, or null if that is not certain enough.
  * `video` has the address and seconds as the browser knows them, the number of the video
- * if the page names it, whether it is the main one of its page, and whether it made a sound. */
-export function matchVideo(seen, streams) {
+ * if the page names it, whether it is the main one of its page, and whether it made a sound.
+ * `past` is for pages that go on to the next video without loading anew: `page` is the address now, `given` the links that
+ * videos got (`url`, and the `page` and `src` of the video), and `since` when the person came to the video before, or null. */
+export function matchVideo(seen, streams, past) {
   const video = { ...seen, src: wholeFile(seen.src) };
   const usable = streams.filter((s) => s.kind !== "dash" && !s.info?.drm && !s.blocked);
   const same = usable.find((s) => s.url === video.src || (video.id && s.id === video.id));
@@ -363,20 +365,41 @@ export function matchVideo(seen, streams) {
   }
   const whole = usable.filter(complete);
   // A picture without its sound is better than nothing, but not for a video that can be heard.
-  return likely(video, whole) ?? (whole.length || video.sound ? null : likely(video, usable));
+  return likely(video, whole, past) ?? (whole.length || video.sound ? null : likely(video, usable, past));
 }
 
 /** Goes by the length, or takes what is left for the main video. */
-function likely(video, usable) {
+function likely(video, usable, past) {
   const live = video.duration === "live";
   const seconds = typeof video.duration === "number" ? video.duration : null;
   const length = (s) => s.info?.seconds || s.seconds || null;
   const known = usable.filter((s) => (live ? s.info?.live : seconds && length(s) && !s.info?.live));
-  const near = known.filter((s) => live || Math.abs(length(s) - seconds) <= Math.max(2, seconds * 0.01));
-  if (near.length) return near[0];
+  const off = (s) => (live ? 0 : Math.abs(length(s) - seconds));
+  const near = known.filter((s) => off(s) <= Math.max(2, seconds * 0.01)).sort((a, b) => off(a) - off(b));
+  if (near.length) {
+    const even = near.filter((s) => off(s) - off(near[0]) < 0.1);
+    return own(video, even, past) ?? even.find((s) => !past?.given.some((g) => g.url === s.url)) ?? even[0];
+  }
   // Nothing else to go by: only the main video, and only links that say nothing against it.
   if (!video.main) return null;
-  return usable.find((s) => !known.includes(s) && s.kind !== "youtube" && !(live && length(s)) && !(seconds && s.info?.live)) ?? null;
+  const left = usable.filter((s) => !known.includes(s) && s.kind !== "youtube" && !(live && length(s)) && !(seconds && s.info?.live));
+  return (past && past.since !== null ? unused(video, left, past) : left[0]) ?? null;
+}
+
+/** What this video, or one on this page, already got. */
+function own(video, streams, past) {
+  const mine = past?.given.filter((g) => g.page === past.page || (video.src && g.src === video.src)) ?? [];
+  return streams.find((s) => mine.some((g) => g.url === s.url));
+}
+
+/** After a swipe, the links of the videos before are still there, and maybe that of the next one. */
+function unused(video, left, past) {
+  const { since, given } = past;
+  const mine = own(video, left, past);
+  if (mine) return mine;
+  const fresh = left.filter((s) => s.at >= since && !given.some((g) => g.url === s.url));
+  // A wrong link is worse than none.
+  return fresh.length === 1 ? fresh[0] : null;
 }
 
 /** A command for a shell; quotes in the address must not end the text. */

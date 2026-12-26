@@ -54,6 +54,9 @@ let told = [];
 /** The menu of the right mouse button, and the video that was under it. */
 let menu, chooseMenu, underMouse;
 let received;
+/** Who hears about a new address or title of a tab, and how often tab 50 was told to look again. */
+const updated = [];
+let lookAgain = [];
 let openTabs = [{ id: 7 }, { id: 8, discarded: true }];
 /** The scripts that were put into tabs, from the start on. */
 const injected = [];
@@ -65,11 +68,12 @@ globalThis.chrome = {
   action: { setBadgeText: async () => {}, setBadgeBackgroundColor() {}, openPopup: async () => void popups++ },
   webRequest: { onBeforeRequest: event(), onHeadersReceived: { addListener: (f) => (received = f) } },
   tabs: {
-    onUpdated: event(),
+    onUpdated: { addListener: (f) => updated.push(f) },
     onRemoved: event(),
     query: async () => openTabs,
     update: async (id, { url }) => void told.push([id, url.split("?")[0]]),
     sendMessage: async (id, { type }) => {
+      if (type === "changed" && id === 50) lookAgain.push(id);
       if (type === "pause") told.push([id, type]);
       if (type === "menuVideo") return underMouse;
     },
@@ -829,4 +833,39 @@ test("a new video is found also when many other tabs have filled the memory", as
   session.data.clear();
   for (const [k, v] of before) session.data.set(k, v);
   openTabs = [{ id: 7 }];
+});
+
+test("a swipe changes only the address: the page looks again and gets the link of the new video", async () => {
+  const tab = (n) => ({ id: 50, url: `https://reels.example/${n}`, title: `Reel ${n}`, incognito: false });
+  const load = (n) => received({ tabId: 50, frameId: 0, url: `https://cdn.example/reel${n}.m3u8`, method: "GET", type: "xmlhttprequest", statusCode: 200, timeStamp: Date.now(), responseHeaders: [] });
+  const match = async (n) => (await ask({ type: "match", videos: [{ src: `blob:${n}`, duration: 9, main: true }] }, { id: ID, tab: tab(n), frameId: 0 }))[0]?.url ?? null;
+  const swipe = async (n) => {
+    lookAgain = [];
+    updated.forEach((f) => f(50, { url: tab(n).url }, tab(n)));
+    await rest(600);
+    assert.deepEqual(lookAgain, [50]);
+  };
+  cdn = Object.fromEntries([1, 2, 3].map((n) => [`/reel${n}.m3u8`, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n"]));
+  load(1);
+  await rest(20);
+  assert.equal(await match(1), "https://cdn.example/reel1.m3u8");
+  await swipe(2);
+  assert.equal(await match(2), null);
+  load(2);
+  await rest(20);
+  assert.equal(await match(2), "https://cdn.example/reel2.m3u8");
+  // The next one is loaded early: this one keeps its link.
+  load(3);
+  await rest(20);
+  assert.equal(await match(2), "https://cdn.example/reel2.m3u8");
+  await swipe(3);
+  assert.equal(await match(3), "https://cdn.example/reel3.m3u8");
+  await swipe(1);
+  assert.equal(await match(1), "https://cdn.example/reel1.m3u8");
+  // Pages change the title a little later; the link has it.
+  lookAgain = [];
+  updated.forEach((f) => f(50, { title: "Reel one" }, { ...tab(1), title: "Reel one" }));
+  await rest(600);
+  assert.deepEqual(lookAgain, [50]);
+  cdn = {};
 });

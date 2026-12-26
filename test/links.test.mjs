@@ -373,3 +373,37 @@ test("shows no sound alone and nothing that a playlist already covers", () => {
   const plain = { kind: "file", url: "https://a.test/song.mp4", size: 5e6, info: SOUND };
   assert.deepEqual(joinTracks([plain, { ...plain, url: "https://a.test/click.mp4", size: 9e4 }]), [plain]);
 });
+
+test("after a swipe, the link of the video before is not taken for the new one", () => {
+  const list = (n, at) => ({ url: `https://cdn.example/${n}.m3u8`, kind: "hls", info: { master: true }, at });
+  const [one, two, three] = [list(1, 10), list(2, 20), list(3, 30)];
+  const video = { src: "blob:b", duration: 9, main: true };
+  const past = (given, since = 0) => ({ page: "https://a.example/2", since, given });
+  const old = { url: one.url, page: "https://a.example/1", src: "blob:a" };
+  // Without a swipe the best one is taken, as before.
+  assert.equal(matchVideo(video, [one, two]), one);
+  assert.equal(matchVideo(video, [one, two], past([old], null)), one);
+  assert.equal(matchVideo(video, [one, two], past([old])), two);
+  assert.equal(matchVideo(video, [one], past([old])), null);
+  // Not certain: one of them is for the next video, or for one that went by quickly.
+  assert.equal(matchVideo(video, [one, two, three], past([old])), null);
+  assert.equal(matchVideo(video, [one, two, three], past([old], 25)), three);
+  // What this video or this page already has, stays: also if only the address changed, and after swiping back.
+  assert.equal(matchVideo(video, [one, two, three], past([old, { url: two.url, page: "https://a.example/2", src: "blob:x" }])), two);
+  assert.equal(matchVideo({ ...video, src: "blob:a" }, [one, two, three], past([old])), one);
+  assert.equal(matchVideo({ ...video, src: "" }, [one], past([{ ...old, src: "" }])), null);
+  // The length says more than all this.
+  const long = { ...one, info: { master: true, seconds: 9 } };
+  assert.equal(matchVideo(video, [long, two], past([old])), long);
+});
+
+test("of videos of almost the same length, the nearest one is taken", () => {
+  const list = (n, seconds) => ({ url: `https://cdn.example/${n}.m3u8`, kind: "hls", info: { seconds }, at: n });
+  const [longer, right, twin] = [list(1, 16.4), list(2, 15.1), list(3, 15.1)];
+  const video = { src: "blob:b", duration: 15.08, main: true };
+  assert.equal(matchVideo(video, [longer, right]), right);
+  // As long as each other: the one that no other video got.
+  const given = [{ url: right.url, page: "https://a.example/1", src: "blob:a" }];
+  assert.equal(matchVideo(video, [longer, right, twin], { page: "https://a.example/2", since: 0, given }), twin);
+  assert.equal(matchVideo(video, [longer, right, twin], { page: "https://a.example/1", since: 0, given }), right);
+});
