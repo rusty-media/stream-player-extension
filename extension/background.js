@@ -14,6 +14,36 @@ const MAX_SUBTITLES = 40;
 const shownKey = (tab) => `shown-${tab}`;
 const MAX_SHOWN = 60;
 
+/** The browser gives the extension 10 MB for the notes of all tabs. Once they are full it stores nothing new, and no page would get a button. */
+const FULL = 8 << 20;
+
+/** Notes something about a tab. */
+async function keep(name, value) {
+  if ((await chrome.storage.session.getBytesInUse(null)) > FULL) await makeRoom(name);
+  await chrome.storage.session.set({ [name]: value });
+}
+
+/** Forgets the tabs that are gone, then those that found nothing new for the longest time. A page that is loaded or scanned again is noted again. */
+async function makeRoom(name) {
+  const session = chrome.storage.session;
+  const own = Number(name.split("-")[1]);
+  const open = new Set((await chrome.tabs.query({})).map((t) => t.id));
+  const newest = new Map();
+  for (const [k, v] of Object.entries(await session.get(null))) {
+    const [, id] = k.match(/^(?:tab|shown)-(\d+)$/) ?? [];
+    if (!id || Number(id) === own) continue;
+    const at = Math.max(0, ...(v.streams ?? []).map((s) => s.at));
+    newest.set(Number(id), Math.max(newest.get(Number(id)) ?? 0, at));
+  }
+  const names = (tab) => [key(tab), shownKey(tab)];
+  await session.remove([...newest.keys()].filter((tab) => !open.has(tab)).flatMap(names));
+  const rest = [...newest.keys()].filter((tab) => open.has(tab)).sort((a, b) => newest.get(a) - newest.get(b));
+  for (const tab of rest) {
+    if ((await session.getBytesInUse(null)) < FULL / 2) return;
+    await session.remove(names(tab));
+  }
+}
+
 // One change after the other, or two requests at once would lose one.
 let queue = Promise.resolve();
 const enqueue = (work) => (queue = queue.then(work).catch(console.error));
@@ -81,7 +111,7 @@ function note(tab, { url: address, kind, size: loaded, at, frame }) {
     }
     list.push(entry);
     if (list.length > max) list.shift();
-    await chrome.storage.session.set({ [name]: seen });
+    await keep(name, seen);
     const videos = new Set(seen.streams.map((s) => s.asset ?? s.url));
     await badge(tab, videos.size);
     if (old < 0 && kind !== "api") tell(tab);
@@ -198,7 +228,7 @@ async function keepShown(tab, videos) {
   const old = (await chrome.storage.session.get(name))[name] ?? [];
   const now = videos.map(({ url, kind, link }) => ({ url, kind, link }));
   const all = [...old.filter((v) => !now.some((n) => n.url === v.url)), ...now].slice(-MAX_SHOWN);
-  if (JSON.stringify(all) !== JSON.stringify(old)) await chrome.storage.session.set({ [name]: all });
+  if (JSON.stringify(all) !== JSON.stringify(old)) await keep(name, all);
 }
 
 /** How long the person may take to allow that the browser opens the app. */
