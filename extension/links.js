@@ -108,6 +108,29 @@ export function pageVideos(streams, id) {
   return own.size ? streams.filter((s) => !s.asset || own.has(s.asset)) : streams;
 }
 
+/** Runs inside the frame that loaded a link, so that the server sees a request of its own site: the address after redirects and the
+ * text, or null. With `most`, that is only the start of a file, one character for each byte. */
+export async function readAsPage(url, most) {
+  try {
+    const headers = most ? { Range: `bytes=0-${most - 1}` } : {};
+    const answer = await fetch(url, { credentials: "omit", headers, signal: AbortSignal.timeout(6000) });
+    if (!answer.ok) return null;
+    if (!most) return { url: answer.url, text: await answer.text() };
+    const reader = answer.body.getReader();
+    let text = "";
+    while (text.length < most) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const byte of value.subarray(0, most - text.length)) text += String.fromCharCode(byte);
+    }
+    // The server may send the whole file.
+    await reader.cancel();
+    return { url: answer.url, text };
+  } catch {
+    return null;
+  }
+}
+
 /** Runs inside a Facebook page: the whole files that its data names. */
 export function readFacebookPage() {
   const found = [];
@@ -251,12 +274,12 @@ export function guessLanguage(url) {
   return known(asked.split(/[-_]/)[0]) || region || known(words.at(-1));
 }
 
-/** The link for the app. What comes after `#` is never sent to a server, and
- * other players ignore it. `WebLink` in `src/source.rs` reads it. */
-export function appLink(url, title, subtitles, audio) {
+/** The link for the app. `site` is that of the page, as some servers only answer requests that name it; `page` is its whole address, which the
+ * app only shows. What comes after `#` is never sent to a server, and other players ignore it. `WebLink` in `src/source.rs` reads it. */
+export function appLink(url, title, subtitles, audio, site, page) {
   const part = (name, value) => (value ? `&${name}=${encodeURIComponent(value)}` : "");
   const tracks = subtitles.slice(0, MAX_SUBTITLES);
-  const notes = part("title", title?.trim()) + part("audio", audio) + tracks.map((s) => part("sub", s.url) + part("lang", s.lang) + part("label", s.label)).join("");
+  const notes = part("title", title?.trim()) + part("audio", audio) + part("referer", site) + part("page", page) + tracks.map((s) => part("sub", s.url) + part("lang", s.lang) + part("label", s.label)).join("");
   return notes ? `${url.split("#")[0]}#stream-player${notes}` : url;
 }
 

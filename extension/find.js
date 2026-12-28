@@ -17,6 +17,7 @@ import {
   playlistSubtitles,
   playlistTracks,
   playlistVariants,
+  readAsPage,
   readFacebookPage,
   readFileStart,
   readPlaylist,
@@ -88,20 +89,36 @@ async function start(answer) {
   return bytes.subarray(0, length);
 }
 
-// The app asks without cookies and without the page, and so does this. Of a
-// video only the start is read.
-async function inspectNow(stream) {
+/** What a server sends for a stream: its address after redirects, with `bytes` (the start) and `size` of a file or the `text` of a playlist.
+ * Null if it sends nothing. It is asked without cookies and without the page. If it refuses that, the page asks: the app names the site
+ * of the page, too, which an extension cannot. */
+async function load(stream, tab) {
+  const file = stream.kind === "file";
+  const signal = AbortSignal.timeout(6000);
+  const headers = file ? { Range: `bytes=0-${START - 1}` } : {};
+  const answer = await fetch(stream.url, { credentials: "omit", referrerPolicy: "no-referrer", headers, signal });
+  if (answer.ok) {
+    if (!file) return { url: answer.url, text: await answer.text() };
+    return { url: answer.url, size: wholeSize(Object.fromEntries(answer.headers)), bytes: await start(answer) };
+  }
+  if (!stream.from || ![401, 403].includes(answer.status)) return null;
+  const script = { target: { tabId: tab, frameIds: [stream.frame ?? 0] }, func: readAsPage, args: [stream.url, file ? START : null] };
+  const read = (await chrome.scripting.executeScript(script).catch(() => []))[0]?.result;
+  // The page is not told the size.
+  return read && file ? { url: read.url, size: null, bytes: Uint8Array.from(read.text, (c) => c.charCodeAt(0)) } : read;
+}
+
+// Of a video only the start is read.
+async function inspectNow(stream, tab) {
   if (stream.kind === "dash" || stream.kind === "youtube") return stream;
   // Facebook already said everything in the address.
   if (stream.asset) return { ...stream, info: { drm: false, video: true, audio: stream.part === "whole" || Boolean(stream.audio) } };
   try {
-    const signal = AbortSignal.timeout(6000);
-    const headers = stream.kind === "file" ? { Range: `bytes=0-${START - 1}` } : {};
-    const answer = await fetch(stream.url, { credentials: "omit", referrerPolicy: "no-referrer", headers, signal });
+    const answer = await load(stream, tab);
+    if (!answer) return { ...stream, blocked: true };
     if (stream.kind === "file") {
-      if (!answer.ok) return { ...stream, blocked: true };
-      const size = wholeSize(Object.fromEntries(answer.headers)) ?? stream.size;
-      const bytes = await start(answer);
+      const { bytes } = answer;
+      const size = answer.size ?? stream.size;
       const info = readFileStart(bytes);
       const seconds = info && fileSeconds(bytes);
       // Facebook loads the sound of a video apart.
@@ -110,7 +127,7 @@ async function inspectNow(stream) {
       const sound = info?.audio && !info.video && seconds;
       return size !== null && size < MIN_FILE && !sound ? null : { ...stream, size, info, seconds };
     }
-    const text = answer.ok ? await answer.text() : "";
+    const { text } = answer;
     const info = readPlaylist(text);
     if (!info) return { ...stream, blocked: true };
     // The address after redirects: the links in the playlist belong to it.
@@ -118,7 +135,7 @@ async function inspectNow(stream) {
     const variants = playlistVariants(text, answer.url);
     const tracks = playlistTracks(text, answer.url);
     const begin = !info.master && !pieces && playlistInit(text, answer.url);
-    if (begin) Object.assign(info, await tracksOf(begin));
+    if (begin) Object.assign(info, await tracksOf({ ...stream, kind: "file", url: begin }, tab));
     return { ...stream, info, pieces, variants, tracks, subtitles: playlistSubtitles(text, answer.url) };
   } catch {
     return { ...stream, blocked: true };
@@ -126,11 +143,10 @@ async function inspectNow(stream) {
 }
 
 /** Whether a playlist in MP4 has a picture and a sound, if its start says so. */
-async function tracksOf(url) {
+async function tracksOf(begin, tab) {
   try {
-    const signal = AbortSignal.timeout(6000);
-    const answer = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", headers: { Range: `bytes=0-${START - 1}` }, signal });
-    const info = answer.ok ? readFileStart(await start(answer)) : null;
+    const answer = await load(begin, tab);
+    const info = answer && readFileStart(answer.bytes);
     return info?.video || info?.audio ? { video: info.video, audio: info.audio } : {};
   } catch {
     return {};
@@ -163,12 +179,12 @@ const KEEP = 10 * 60 * 1000;
 const inspected = new Map();
 
 function once(work) {
-  return (stream) => {
+  return (stream, tab) => {
     // Without its sound, a video of Facebook is another one.
     const name = `${stream.url} ${stream.audio ?? ""}`;
     const old = inspected.get(name);
     if (old && Date.now() - old.at < KEEP) return old.result.then((r) => r && { ...r, ...stream, size: r.size ?? stream.size });
-    const result = work(stream);
+    const result = work(stream, tab);
     inspected.set(name, { at: Date.now(), result });
     if (inspected.size > 300) inspected.delete(inspected.keys().next().value);
     return result;
@@ -241,7 +257,7 @@ export async function findVideos(tab) {
   const site = siteOf(tab.url);
   const known = site && (await chrome.storage.local.get(SITE + site))[SITE + site]?.method;
   const youtube = Boolean(youtubePage(tab.url));
-  const all = (await Promise.all((await streamsOf(tab, noted.streams)).map(inspect))).filter(Boolean);
+  const all = (await Promise.all((await streamsOf(tab, noted.streams)).map((s) => inspect(s, tab.id)))).filter(Boolean);
   for (const s of all.filter((s) => s.info?.master)) {
     // Only the playlists of the single qualities know how long the video is.
     const media = all.find((m) => m.info && !m.info.master && s.variants?.includes(m.url));
@@ -256,19 +272,24 @@ export async function findVideos(tab) {
   const pieces = new Set(all.flatMap((s) => s.pieces ?? []));
   const own = streams.flatMap((s) => s.subtitles ?? []);
   const files = youtube ? [] : noted.subtitles.filter((s) => !pieces.has(s.url));
-  const loose = [...all.filter((s) => s.pieces), ...(await Promise.all(files.map(inspectSubtitle)))]
+  const loose = [...all.filter((s) => s.pieces), ...(await Promise.all(files.map((s) => inspectSubtitle(s))))]
     .filter((s) => s && !own.some((o) => o.url === s.url))
     .map(named);
   const usable = loose.filter((s) => !s.blocked);
   for (const s of streams) {
     // The app gets those of YouTube itself.
     s.subtitles = s.kind === "youtube" ? [] : [...(s.subtitles ?? []).map(named), ...usable];
-    if (s.kind !== "dash" && !s.info?.drm) s.link = linkOf(s, tab.title);
+    if (s.kind !== "dash" && !s.info?.drm) s.link = linkOf(s, tab);
   }
   const subtitles = [...new Map([...own.map(named), ...loose].map((s) => [s.url, s])).values()];
   return { streams, subtitles, apis: noted.apis, known };
 }
 
-export function linkOf(stream, title) {
-  return stream.kind === "youtube" ? stream.url : appLink(stream.url, title, stream.subtitles ?? [], stream.audio);
+export function linkOf(stream, { url, title }) {
+  if (stream.kind === "youtube") return stream.url;
+  // The servers of Facebook answer everybody.
+  const site = stream.asset ? null : stream.from;
+  // A tab may also show the video file itself.
+  const page = /^https?:/.test(url ?? "") && url !== stream.url ? url : null;
+  return appLink(stream.url, title, stream.subtitles ?? [], stream.audio, site, page);
 }

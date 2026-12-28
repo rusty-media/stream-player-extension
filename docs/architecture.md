@@ -11,7 +11,7 @@ Plain JavaScript modules for Manifest V3, without a build step or dependencies.
 | --- | --- | --- |
 | `background.js` | service worker | Notes the videos that tabs load, answers all messages, puts scripts into frames, menu of the right mouse button |
 | `find.js` | worker and popup | Looks at the noted links and makes the list of videos of a tab (`findVideos`) |
-| `links.js` | worker and popup | Everything about addresses, playlists and matching. No browser APIs except in `readFacebookPage`, so it is easy to test |
+| `links.js` | worker and popup | Everything about addresses, playlists and matching. No browser APIs except in `readFacebookPage` and `readAsPage`, so it is easy to test |
 | `overlay.js` | page | The button on each video, and its ⋮ menu |
 | `menu.js` | page | What is under the mouse, for the menu of the right mouse button |
 | `torrent.js` | worker | Torrents and buttons that were chosen with the right mouse button |
@@ -27,11 +27,14 @@ Plain JavaScript modules for Manifest V3, without a build step or dependencies.
    file of a Facebook video), `subtitle`, `api` or nothing.
 2. `note` writes it into `storage.session` under `tab-<id>`, one change after the other (`enqueue`). A new link sends `changed` to the tab.
 3. `overlay.js` looks at the `<video>` elements of its frame (`look`) and asks the worker with `match` which link each one plays.
-4. `findVideos` loads each noted playlist or the first 64 KB of a file once (`inspect`, kept for 10 minutes), joins picture and sound that come
+4. `findVideos` loads each noted playlist or the first 64 KB of a file once (`inspect`, kept for 10 minutes). If a server refuses that with 401 or
+   403, the frame that loaded the link asks (`readAsPage`), as some servers only answer their own site. Then it joins picture and sound that come
    apart, adds the subtitles and sorts.
 5. `matchVideo` finds the link of a `<video>`: by its address, else its number (`id`), else its length (the nearest one), else the best link that is left, and
    that only for the largest video of the page. If it is not certain, there is no button.
-6. The button opens `stream-player://open?url=<link>`. The link carries title, subtitles and sound behind `#stream-player`.
+6. The button opens `stream-player://open?url=<link>`. The link carries title, subtitles, sound, the site of the page
+   (`referer`, from `initiator` of the request) and the whole address of the tab (`page`) behind `#stream-player`. The app names only the site
+   to the server and shows the address in its information window.
 7. Once no window of the browser is in front, the worker sends `pause`. `overlay.js` stops the videos and keeps those of the main page stopped until
    the person clicks, scrolls or types there, or is back for 3 seconds: Facebook plays on by itself when its page is seen again.
 
@@ -95,7 +98,8 @@ tab are only written with `keep`, which makes room at 8 MB: first closed tabs, t
   `joinParts`). Whole files are only in the data of a page that was loaded, not of videos that come while scrolling (`readFacebookPage`, kept for 30 seconds).
   The start of the next videos is loaded, too. Where the address names one video (`/reel/`, `/videos/`, `?v=`), the popup and the number on the icon
   leave out the others (`pageVideos`); the number is the `video_id` in `efg`, but whole files often have none and get it from the data of the page.
-- **Bilibili and others with two MP4 files:** joined if they are of the same length (`joinTracks`).
+- **Bilibili and others with two MP4 files:** joined if they are of the same length (`joinTracks`). `bilivideo.com` answers 403 without the site
+  of the page. Its copies on `akamaized.net` answer everybody with what they have at the time, and 403 for the rest.
 
 These rules may move to a repository of their own later.
 

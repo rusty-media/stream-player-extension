@@ -137,6 +137,11 @@ test("opens the app with the whole link", () => {
   assert.equal(new URL(openLink(link)).searchParams.get("url"), link);
 });
 
+test("the link names the site and the address of the page", () => {
+  const link = appLink("https://a.test/v.m4s", "", [], "https://a.test/a.m4s", "https://site.test/", "https://site.test/film?id=1&x=2");
+  assert.equal(link, "https://a.test/v.m4s#stream-player&audio=https%3A%2F%2Fa.test%2Fa.m4s&referer=https%3A%2F%2Fsite.test%2F&page=https%3A%2F%2Fsite.test%2Ffilm%3Fid%3D1%26x%3D2");
+});
+
 test("knows which link a video on the page plays", () => {
   const film = { kind: "hls", url: "https://a.test/film.m3u8", info: { master: true, seconds: 5400, live: false } };
   const ad = { kind: "hls", url: "https://a.test/ad.m3u8", info: { seconds: 15, live: false } };

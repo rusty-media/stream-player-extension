@@ -12,7 +12,7 @@ const SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 const POPUP = { id: ID, url: `chrome-extension://${ID}/popup.html` };
 const TAB = { id: 7, url: "https://site.example/watch", title: "Film", incognito: false };
 const STREAM = { url: "https://cdn.example/v.m3u8", kind: "hls", info: { master: true } };
-const LINK = `${STREAM.url}#stream-player&title=Film`;
+const LINK = `${STREAM.url}#stream-player&title=Film&page=https%3A%2F%2Fsite.example%2Fwatch`;
 const CODE = vectors.code_text;
 const SET = "5e7a";
 const MINUTE = 60000;
@@ -62,6 +62,8 @@ let openTabs = [{ id: 7 }, { id: 8, discarded: true }];
 const injected = [];
 /** What a page has loaded, for each of its frames. */
 let frames = [];
+/** What a frame gets when it asks for a link itself. */
+let asPage = () => [];
 /** The number on the icon of each tab. */
 const badges = new Map();
 let inFront = true;
@@ -89,7 +91,8 @@ globalThis.chrome = {
   },
   windows: { getAll: async () => [{ focused: false }, { focused: inFront }] },
   scripting: {
-    executeScript: async ({ target, files, world }) => {
+    executeScript: async ({ target, files, world, args }) => {
+      if (args) return asPage(target, ...args);
       if (files) injected.push([target.tabId, target.allFrames ? "all" : target.frameIds, files]);
       else if (target.allFrames) {
         // Anything else would cost memory in every frame.
@@ -149,6 +152,7 @@ const reply = (status, body, headers = {}) => new Response(typeof body === "stri
 globalThis.fetch = async (address, { method = "GET", headers = {}, body } = {}) => {
   const url = new URL(address);
   if (url.hostname === "cdn.example" || url.hostname.endsWith(".fbcdn.net")) return Object.defineProperty(url.pathname in cdn ? reply(200, cdn[url.pathname]) : reply(404, ""), "url", { value: address });
+  if (url.hostname === "own.example") return reply(403, "");
   if (url.hostname === "lh3.googleusercontent.com") {
     assert.equal(headers.Authorization, undefined);
     return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": photoType } });
@@ -561,7 +565,7 @@ test("the menu only sends videos, whatever link the message has", async () => {
   assert.equal(links().length + requests.length, 0);
   // The address of a video file, as `matchVideo` takes it from the video itself.
   assert.equal((await fromVideo({ url: "https://site.example/v.mp4", link: "https://evil.example/" })).to, "MacBook");
-  assert.equal((await opened(links()[0])).link, "https://site.example/v.mp4#stream-player&title=Film");
+  assert.equal((await opened(links()[0])).link, "https://site.example/v.mp4#stream-player&title=Film&page=https%3A%2F%2Fsite.example%2Fwatch");
   // Previews on YouTube are not among them, but their address is that of a video.
   assert.equal((await fromVideo({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })).to, "MacBook");
 });
@@ -740,6 +744,40 @@ test("a page that loads picture and sound as two long files gets one link with b
   assert.deepEqual(streams.map((s) => [s.url, s.audio]), [[at("v"), at("a")]]);
   assert.ok(streams[0].link.includes(`&audio=${encodeURIComponent(at("a"))}`));
   cdn = {};
+});
+
+test("what a server gives only to its own page is read by that page, and the link names its site and page", async () => {
+  const tab = { ...TAB, id: 31 };
+  const at = (name) => `https://own.example/${name}`;
+  const start = (track) => `0000ftypisom moov mvhd${"\0".repeat(14)}\x03\x68\0\0\x03\x68 ${track}`;
+  const has = { [at("v.m4s")]: start("vide avc1"), [at("a.m4s")]: start("soun mp4a"), [at("live.m3u8")]: "#EXTM3U\n#EXTINF:900,\n1.ts\n" };
+  const asked = [];
+  asPage = ({ tabId, frameIds }, url, most) => {
+    asked.push([tabId, frameIds[0], Boolean(most)]);
+    return [{ result: has[url] ? { url, text: has[url] } : null }];
+  };
+  const load = (name, initiator) => {
+    const headers = name.endsWith("m4s") ? { "content-type": "video/mp4", "content-range": "bytes 0-99/60000000" } : {};
+    const responseHeaders = Object.entries(headers).map(([name, value]) => ({ name, value }));
+    received({ tabId: tab.id, frameId: 2, url: at(name), method: "GET", type: "xmlhttprequest", statusCode: 206, timeStamp: Date.now(), initiator, responseHeaders });
+  };
+  load("v.m4s", "https://site.example");
+  load("a.m4s", "https://site.example");
+  await rest(20);
+  const [film, ...none] = (await findVideos(tab)).streams;
+  assert.deepEqual(none, []);
+  assert.equal(film.blocked, undefined);
+  assert.equal(film.link, `${at("v.m4s")}#stream-player&title=Film&audio=${encodeURIComponent(at("a.m4s"))}&referer=https%3A%2F%2Fsite.example%2F&page=https%3A%2F%2Fsite.example%2Fwatch`);
+  assert.deepEqual(asked, [[31, 2, true], [31, 2, true]]);
+  load("live.m3u8", "https://site.example");
+  load("other.m3u8", "null");
+  await rest(20);
+  const lists = (await findVideos(tab)).streams.filter((s) => s.kind === "hls");
+  assert.deepEqual(lists.map((s) => [s.url, Boolean(s.blocked)]), [[at("live.m3u8"), false], [at("other.m3u8"), true]]);
+  assert.deepEqual(asked.at(-1), [31, 2, false]);
+  asPage = () => [];
+  // The scripts come into the frame a little later, not in the next test.
+  await rest(550);
 });
 
 const SCRIPTS = ["overlay.js", "menu.js"];

@@ -24,8 +24,8 @@ ID: remove the older one first. **Remembered sites** and **Skipped videos** star
 your devices. See [Send](#send).
 
 **With subtitles** names what is part of the link: the subtitles of the HLS playlist and the files (`.vtt`, `.srt`,
-`.ass`) that the page loaded. They and the title are behind a `#stream-player` in the link, which is never sent to a
-server and which other players ignore. **Subtitles** has their own links.
+`.ass`) that the page loaded. They, the title and the address of the page are behind a `#stream-player` in the link, which is never sent to a
+server and which other players ignore. Some servers only answer their own site, so the app names it to them, without the rest of the address. **Subtitles** has their own links.
 
 **Data interfaces** lists the JSON that the page loaded. **Copy scan** gives a command that writes a
 platform pack from it, to browse the site inside the app. The command needs the source code of the app.
