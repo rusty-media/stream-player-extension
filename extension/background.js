@@ -94,10 +94,12 @@ function enter(tab, frame) {
   setTimeout(() => entered.delete(name), 5000);
 }
 
-function note(tab, { url: address, kind, size: loaded, at, frame }) {
+function note(tab, { url: address, kind, size: loaded, at, frame, from: page }) {
   const url = wholeFile(address);
   // Of a piece, the size says nothing.
   const size = url === address ? loaded : null;
+  // Only the site: a frame without one of its own says "null".
+  const from = /^https?:/.test(page ?? "") ? new URL(page).origin + "/" : null;
   return enqueue(async () => {
     const name = key(tab);
     const seen = (await chrome.storage.session.get(name))[name] ?? { streams: [], apis: [], subtitles: [] };
@@ -105,7 +107,7 @@ function note(tab, { url: address, kind, size: loaded, at, frame }) {
       api: [seen.apis, MAX_APIS],
       subtitle: [seen.subtitles, MAX_SUBTITLES],
     }[kind] ?? [seen.streams, MAX_STREAMS];
-    const entry = { url, kind, size, at, frame, ...(kind === "part" ? facebookFile(url) : {}) };
+    const entry = { url, kind, size, at, frame, ...(from && { from }), ...(kind === "part" ? facebookFile(url) : {}) };
     const old = list.findIndex((s) => s.url === entry.url);
     if (old >= 0) {
       // Every piece of a video that plays comes by here: note only from time to time.
@@ -122,7 +124,7 @@ function note(tab, { url: address, kind, size: loaded, at, frame }) {
 }
 
 chrome.webRequest.onHeadersReceived.addListener(
-  ({ tabId, frameId, url: address, method, type, statusCode, responseHeaders, timeStamp }) => {
+  ({ tabId, frameId, url: address, method, type, statusCode, responseHeaders, timeStamp, initiator }) => {
     if (tabId < 0 || statusCode < 200 || statusCode >= 300) return;
     const headers = Object.fromEntries((responseHeaders ?? []).map((h) => [h.name.toLowerCase(), h.value ?? ""]));
     const size = wholeSize(headers);
@@ -133,7 +135,7 @@ chrome.webRequest.onHeadersReceived.addListener(
     if (!kind) return;
     // Players of YouTube have them by the manifest.
     if (!["api", "subtitle", "youtube"].includes(kind)) enter(tabId, frameId);
-    note(tabId, { url, kind, size, at: timeStamp, frame: frameId });
+    note(tabId, { url, kind, size, at: timeStamp, frame: frameId, from: initiator });
   },
   { urls: ["http://*/*", "https://*/*"], types: ["xmlhttprequest", "media", "object", "other", "main_frame", "sub_frame"] },
   ["responseHeaders"],
@@ -229,7 +231,7 @@ async function rescan(tab) {
       const kind = /^https?:/.test(url) ? classify({ url, size, partial: times.get(url).length > 1 }) : null;
       if (!kind) continue;
       if (!["api", "subtitle"].includes(kind)) wanted.add(frame);
-      await note(tab, { url, kind, size: null, at, frame });
+      await note(tab, { url, kind, size: null, at, frame, from: result.page });
     }
   }
   await Promise.all([...wanted].map((frame) => addScripts(tab, frame)));
@@ -249,7 +251,7 @@ async function match(videos, { tab, frameId }) {
     const stream = youtube || matchVideo(video, own, past) || matchVideo(video, streams, past);
     if (!stream?.url) return null;
     const { url, kind, asset } = stream;
-    return { url, kind, id: video.youtube || stream.id || asset, link: stream.link ?? linkOf(stream, tab.title), label: describe(stream) };
+    return { url, kind, id: video.youtube || stream.id || asset, link: stream.link ?? linkOf(stream, tab), label: describe(stream) };
   });
   await enqueue(() => keepShown(tab.id, found.flatMap((v, i) => (v && v.kind !== "youtube" ? [{ ...v, page, src: videos[i].src ?? "" }] : []))));
   return found;
@@ -324,7 +326,7 @@ const videoMenu = {
     if (!stream) return null;
     const { id, url: page, title, incognito } = tab;
     // The same as the button opens: of a video of Facebook the sound may not be noted any more.
-    const link = given?.link ?? stream.link ?? linkOf(stream, title);
+    const link = given?.link ?? stream.link ?? linkOf(stream, tab);
     const state = await sending.sendLink({ link, stream, tab: { id, url: page, title, incognito }, to, later });
     const popup = needsPopup(state);
     return { to: (!popup && state.result?.to) || null, later: Boolean(!popup && state.result?.later), popup };
